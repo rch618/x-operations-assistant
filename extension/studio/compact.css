@@ -1,0 +1,210 @@
+/* Only the toolbar frame uses the popup palette and compact layout. */
+html[data-embedded] {
+  color-scheme: dark;
+  --bg: #10151c;
+  --card: #1a222d;
+  --ink: #f1f6fc;
+  --sub: #b0c2d6;
+  --line: #304054;
+  --soft: #263446;
+  --accent: #78c6ff;
+  --on: #091c2b;
+  --warn: #ffc485;
+  --note: #20374e;
+  --ops-teal: #79e1ca;
+  --ops-pale: #163c3a;
+  background: var(--bg);
+  scrollbar-width: thin;
+  scrollbar-color: #41546c var(--bg);
+  scroll-padding-block: 8px;
+}
+html[data-embedded] body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+html[data-embedded] main {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  padding: 0 12px 10px;
+}
+html[data-embedded] :is(.identity, #language, #ops-nav, .top:has(#send[hidden])) { display: none; }
+html[data-embedded] :is(button, input, select, textarea, .ops-row > *) { max-width: 100%; }
+html[data-embedded] button { padding: 5px 9px; min-height: 31px; font-size: 12px; line-height: 1.45; }
+html[data-embedded] button:not(.accent, [aria-pressed=true]):hover { background: var(--soft); }
+html[data-embedded] :is(.ops-grid, .radar-layout, .ops-stack, .split) { gap: 10px; }
+html[data-embedded] :is(.ops-row, .actions, .checkbar, .file-info) { gap: 6px; }
+html[data-embedded] :is(.ops-page, .endnote) { padding-block: 8px; }
+html[data-embedded] :is(.ops-muted, .ops-page label) { font-size: 12px; }
+html[data-embedded] :is(.ops-panel, .creator-form, .creator-stats > div, .people-stats > div) {
+  padding: 12px;
+  border-radius: 10px;
+}
+html[data-embedded] :is(h2, .ops-page h3) { font-size: 14px; }
+html[data-embedded] .ops-page :is(textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=range])) {
+  padding: 6px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: #101923;
+  border-color: #384b60;
+}
+html[data-embedded] :is(input, textarea)::placeholder { color: #8fa3bb; }
+html[data-embedded] :is(input[type=checkbox], input[type=radio]) { accent-color: var(--accent); margin: 0; }
+html[data-embedded] :is(.ops-page summary, .draft-link) { color: var(--accent); }
+html[data-embedded] #message { margin: 7px 0; }
+html[data-embedded] :is(.ops-muted, .ops-row, .ops-stack):empty { display: none; }
+
+/* Leave the explicit draft handoff visible while editing or reviewing the preview. */
+html[data-embedded]:has(#ops-article:not([hidden])) { scroll-padding-bottom: 54px; }
+html[data-embedded] .top {
+  order: 1;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--bg);
+  border: none;
+  border-top: 1px solid var(--line);
+}
+html[data-embedded] .top-inner { min-height: 0; padding: 7px 12px; }
+html[data-embedded] .top-actions { width: 100%; }
+html[data-embedded] #send {
+  width: 100%;
+  min-height: 34px;
+  background: #62b7fd;
+  color: var(--on);
+  border: none;
+  font-size: 13px;
+}
+html[data-embedded] #send:disabled { background: #243449; color: #abc1d7; }
+html[data-embedded] .filebar { gap: 6px; padding: 6px 0 10px; min-height: 0; }
+html[data-embedded] .file-info { width: 100%; }
+html[data-embedded] .file-info strong { max-width: 53%; }
+html[data-embedded] #saved { margin-left: auto; }
+html[data-embedded] .filebar button { padding-inline: 7px; }
+html[data-embedded] .card { height: clamp(225px, 70vh, 350px); }
+html[data-embedded] .source-card { height: clamp(175px, 45vh, 245px); }
+html[data-embedded] :is(.card-top, .views, .card-foot) { min-height: 34px; padding-inline: 12px; }
+html[data-embedded] .card-foot { min-height: 26px; font-size: 11px; }
+html[data-embedded] .views button { height: 34px; padding: 0 3px; }
+html[data-embedded] #source { padding: 9px 12px; font-size: 13px; line-height: 1.65; }
+html[data-embedded] .read-body { padding: 12px; }
+html[data-embedded] #rendered h1 { font-size: 19px; }
+html[data-embedded] :is(.read-body, .people-scroll, dialog, #reply-options) { scrollbar-width: thin; }
+html[data-embedded] :is(.checkbar, .path-picker) { flex-wrap: wrap; }
+html[data-embedded] dialog { padding: 14px; max-height: 93vh; }
+html[data-embedded] dialog::backdrop { background: #060c14bf; }
+html[data-embedded] :is(.dialog-head, .shelf-body) { padding: 12px; }
+html[data-embedded] .dialog-head h2 { font-size: 15px; }
+
+/* The main tool sections stack. Keep short related controls on the same line. */
+html[data-embedded] .feed-options { grid-row: auto; }
+html[data-embedded] .radar-data { table-layout: fixed; width: 100%; font-size: 12px; }
+html[data-embedded] .people-work .people-form { gap: 8px; }
+html[data-embedded] .people-work .people-band { grid-template-columns: 110px minmax(0, 1fr) 44px; }
+html[data-embedded] .people-work .people-scroll { scrollbar-color: #607795 var(--bg); }
+html[data-embedded] .people-stats strong { font-size: 18px; }
+html[data-embedded] #reply-studio .ops-panel { padding: 10px; }
+html[data-embedded] #reply-source { height: 82px; }
+html[data-embedded] :is(#ca-count, #ca-token) { display: block; width: 100%; }
+html[data-embedded] #reply-options { max-height: 70vh; }
+html[data-embedded] .plan-grid .plan-options { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+html[data-embedded] :is(.creator-shell, #ops-creator) { margin-top: 10px; }
+html[data-embedded] :is(.creator-grid, .creator-fields, .creator-stats) { gap: 8px; }
+@media (min-width: 404px) {
+  html[data-embedded] :is(.radar-fields, .desk-fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  html[data-embedded] .radar-fields label:has(input[type=datetime-local]) { grid-column: 1 / -1; }
+  html[data-embedded] .ops-grid:has(> label > #reply-author) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  html[data-embedded] .ops-grid:has(> label > #ca-count) { grid-template-columns: minmax(0, 1fr) 94px; }
+}
+
+/* The review pane and AI preferences reuse one live model and preset form. */
+html[data-embedded] #ops-reply :is(#presets, #ca-details) {display:none}
+html[data-embedded] #ops-ai .ops-row:has(#ca-generate),
+html[data-embedded] #ops-ai h2 {display:none}
+html[data-embedded] #ops-ai #reply-studio>.ops-panel {display:grid;grid-template-columns:1fr auto;align-items:center;padding:12px;gap:10px}
+html[data-embedded] #ops-ai #reply-studio>.ops-panel>*:not(:first-child,.ops-grid) {grid-column:1/-1;min-width:0}
+html[data-embedded] #ops-ai .ops-grid {display:block}
+html[data-embedded] #ops-ai .ops-grid label:has(#ca-template) {display:none}
+html[data-embedded] #ops-ai .ops-grid label:has(#ca-count) {display:flex;align-items:center;gap:8px}
+html[data-embedded] #ops-ai #ca-count {width:58px}
+html[data-embedded] #ops-ai label:has(#ca-enabled) {display:flex;align-items:center;gap:7px;color:var(--ink);font-weight:600}
+html[data-embedded] #ops-ai :is(#ca-enabled,#ca-web-prefs input[role=switch]) {appearance:none;cursor:pointer;width:32px;height:18px;background:#4c5a6b;border-radius:18px;padding:3px}
+html[data-embedded] #ops-ai :is(#ca-enabled,#ca-web-prefs input[role=switch]):checked {background:#1686d2}
+html[data-embedded] #ops-ai :is(#ca-enabled,#ca-web-prefs input[role=switch]):after {content:"";display:block;border-radius:50%;width:12px;height:12px;background:#fff}
+html[data-embedded] #ops-ai :is(#ca-enabled,#ca-web-prefs input[role=switch]):checked:after {transform:translateX(14px)}
+html[data-embedded] #ops-ai #presets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+html[data-embedded] #ops-ai #presets button {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-embedded] #ops-ai #presets [aria-pressed=true] {color:#91d6ff;border-color:#4dace7;background:#15354e}
+html[data-embedded] #ops-ai .ops-row:has(#ca-save) {position:sticky;bottom:0;background:var(--card);padding:7px 0;z-index:2;border-top:1px solid var(--line);align-self:start}
+html[data-embedded] #ops-ai #ca-help {font-size:12px}
+html[data-embedded] #ops-ai #ca-prompt {min-height:66px}
+html[data-embedded] #ops-ai #ca-state {flex:1}
+
+html[data-embedded] #ops-ai #presets button {display:flex;align-items:center;justify-content:flex-start;gap:6px;padding-inline:10px}
+html[data-embedded] #ops-ai #presets button span {min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+html[data-embedded] #ops-ai #presets .xops-icon {width:17px;height:17px;flex:none;color:#83caff}
+html[data-embedded] #ops-ai #presets [data-xops-icon=preset-1] {color:#79dfcf}
+html[data-embedded] #ops-ai #presets [data-xops-icon=preset-2] {color:#ffd078}
+html[data-embedded] #ops-ai #presets [data-xops-icon=preset-3] {color:#ffb083}
+html[data-embedded] #ops-ai #presets [data-xops-icon=preset-4] {color:#ff9cb6}
+html[data-embedded] #ops-ai #presets [data-xops-icon=preset-5] {color:#c7abff}
+
+html[data-embedded] #ops-ai #ca-tabs:not([hidden]) {display:grid;grid-template-columns:1fr 1.2fr;gap:4px;background:#0f1721;border-radius:10px;padding:3px}
+html[data-embedded] #ca-tabs button {border:0;background:none;font-weight:600;color:#9eb4ca;min-width:0;padding:6px}
+html[data-embedded] #ca-tabs [aria-pressed=true] {color:#8cd6ff;background:#23374b;border-radius:7px}
+html[data-embedded] #ca-service-name {font-size:11px;color:#70dac8;margin-left:6px}
+html[data-embedded] #ca-service,html[data-embedded] #ca-writing {min-width:0;gap:6px}
+html[data-embedded] #ca-service label {min-width:0}
+html[data-embedded] #ca-service :is(select,input){max-width:100%;width:100%}
+html[data-embedded] #ca-service :is(#ca-connection,#ca-help){display:block;line-height:1.5;overflow-wrap:anywhere}
+html[data-embedded] #ca-summary{padding:10px 11px;background:#121d28;border-radius:9px;display:grid;gap:6px}
+html[data-embedded] #ca-service #ca-connection{font-size:12px;color:#b1c8df}
+html[data-embedded] #ca-service #ca-connection:is([data-status=ok],[data-status=manual]){color:#71e7cf}
+html[data-embedded] #ca-service #ca-connection[data-status=error]{color:#ffada3}
+html[data-embedded] #ca-web{justify-self:start;color:#95cffb}
+html[data-embedded] #ca-writing .ca-rename{display:flex;flex-direction:row;align-items:center;gap:10px}
+html[data-embedded] #ca-name{flex:1;min-width:0}
+html[data-embedded] #ca-length{font-size:11px;color:var(--sub);float:right;font-weight:400}
+html[data-embedded] #ops-ai #ca-prompt{height:90px;min-height:90px;line-height:1.46;font-size:13px;padding:6px 9px}
+html[data-embedded]:has(#ops-ai:not([hidden])){scroll-padding-bottom:52px}
+html[data-embedded] #ca-service:has(#ca-models:not([hidden])){
+  display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:5px 10px
+}
+html[data-embedded] #ca-service:has(#ca-models:not([hidden])) .ca-language{display:block;white-space:normal}
+html[data-embedded] #ca-service:has(#ca-models:not([hidden])) select{display:block;min-width:0}
+html[data-embedded] #ca-service:has(#ca-models:not([hidden])) :is(select,input:not([type=checkbox])){height:31px;padding-block:4px}
+html[data-embedded] #ca-service :is(#ca-models,#ca-summary,#ca-web-prefs){grid-column:1/-1}
+html[data-embedded] #ca-models{gap:5px}
+html[data-embedded] #ca-models label:not([hidden]){display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:6px}
+html[data-embedded] #ca-check{color:var(--accent);border-color:var(--accent)}
+html[data-embedded] #ca-clear{color:var(--sub)}
+html[data-embedded] #ca-writing .ca-controls{gap:6px}
+html[data-embedded] #ca-writing .ca-controls button {padding:5px 8px;font-size:12px}
+html[data-embedded] #ops-ai #ca-details{gap:7px}
+html[data-embedded] #ops-ai #reply-studio>.ops-panel {gap:7px;padding:9px 11px}
+html[data-embedded] #ops-ai .ops-row:has(#ca-save){padding:6px 0}
+
+html[data-embedded] #ca-web-prefs:not([hidden]){display:grid;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+html[data-embedded] #ca-web-prefs label:not([hidden]),html[data-embedded] .ca-language:not([hidden]){display:flex;align-items:center;justify-content:space-between;min-height:24px;gap:10px}
+html[data-embedded] #ca-language{width:auto;min-width:120px}
+html[data-embedded] #ca-web-prefs input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+html[data-embedded] #ca-web-prefs small{line-height:1.5}
+
+html[data-embedded] #ca-service .ca-language {white-space:nowrap}
+html[data-embedded] #ca-service #ca-language {flex:0 1 65%;min-width:100px}
+html[data-embedded] #ops-ai #ca-web-prefs input[role=switch]{border:none;flex:none}
+html[data-embedded][data-xops-light] {
+  color-scheme:light;--bg:#f5f8fc;--card:#fff;--ink:#182e44;--sub:#52677e;--line:#d7e2ee;--soft:#edf3f9;
+  --accent:#0966aa;--on:#fff;--warn:#97460c;--note:#e6f1ff;--ops-teal:#09685b;--ops-pale:#def7ef
+}
+html[data-embedded][data-xops-light] :is(input:not([type=checkbox],[type=radio],[type=color]),textarea,select,#ca-summary,#ops-ai #ca-tabs,#ca-tabs button) {color:var(--ink);background:var(--soft);border-color:var(--line)}
+html[data-embedded][data-xops-light] :is(input,textarea)::placeholder{color:#637994}
+html[data-embedded][data-xops-light] :is(#ca-service-name,#ca-web,#ca-service #ca-connection,#ca-tabs [aria-pressed=true],#ops-ai #presets [aria-pressed=true]) {color:var(--accent)}
+html[data-embedded][data-xops-light] :is(#ca-tabs [aria-pressed=true],#ops-ai #presets [aria-pressed=true]) {background:#d9edff}
+html[data-embedded][data-xops-light] #ops-ai #presets svg{filter:brightness(.64) saturate(155%)}
+html[data-embedded][data-xops-light] :is(button.accent,#send){background:var(--accent);color:white}
+html[data-embedded][data-xops-light] #ca-service #ca-connection[data-status=error]{color:#a42e23}

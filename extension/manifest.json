@@ -1,0 +1,96 @@
+{
+  "manifest_version": 3,
+  "name": "X 运营助手 · Community",
+  "version": "3.1.0",
+  "description": "本地文章交接、可选的评论写作和阅读辅助工具。使用前请阅读 README 中的 X 平台限制。",
+  "permissions": [
+    "storage",
+    "nativeMessaging",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://x.com/*",
+    "https://twitter.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://pbs.twimg.com/*",
+    "https://video.twimg.com/*",
+    "http://127.0.0.1/*",
+    "https://api.x.ai/*",
+    "https://api.openai.com/*",
+    "https://api.deepseek.com/*",
+    "https://openrouter.ai/*",
+    "https://api.moonshot.cn/*",
+    "https://dashscope.aliyuncs.com/*",
+    "https://api.siliconflow.cn/*"
+  ],
+  "icons": {
+    "16": "icons/studio-16.png",
+    "32": "icons/studio-32.png",
+    "48": "icons/studio-48.png",
+    "128": "icons/studio-128.png"
+  },
+  "action": {
+    "default_title": "打开 X 运营助手",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/studio-16.png",
+      "32": "icons/studio-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "launch.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "css": [
+        "studio/velocity.css"
+      ],
+      "js": [
+        "studio/icons.js",
+        "studio/agent-playback.js",
+        "studio/bridge.js",
+        "studio/people.js",
+        "studio/leaderboard.js",
+        "studio/reply-filter.js",
+        "studio/timeline.js",
+        "studio/reading-tools.js",
+        "studio/bookmark-feed.js",
+        "studio/photo-viewer.js",
+        "studio/focus.js",
+        "studio/comment-engine.js",
+        "studio/agy-picker.js",
+        "studio/comment-inline.js",
+        "studio/agent-actions.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://x.com/i/grok*"
+      ],
+      "all_frames": true,
+      "js": [
+        "studio/comment-engine.js",
+        "studio/grok-web.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "studio/article-layout.js",
+        "studio/post-fields.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}

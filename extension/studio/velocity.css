@@ -1,0 +1,108 @@
+/* Five velocity treatments inspired by github.com/yaohongan/x-follower-lens.
+   See vendor/Follower-Lens-LICENSE.txt. Share the same artwork in the feed and settings. */
+:is([data-testid^="UserAvatar-Container-"],[data-testid="Tweet-User-Avatar"]):has(> [data-xops-orbit][data-xops-anchor]) {
+  position:relative;
+}
+[data-xops-orbit] {
+  --vx-edge:1.5px;
+  --vx-gap:3px;
+  --vx-period:12s;
+  --vx-accent:var(--xops-accent);
+  --vx-ink:color-mix(in srgb,var(--vx-accent) 85%,#111827);
+  --vx-band:linear-gradient(130deg,var(--vx-accent),var(--vx-ink));
+  --vx-radius:50%;
+  --vx-icon:30%;
+  position:absolute;
+  display:block;
+  inset:0;
+  z-index:3;
+  box-sizing:border-box;
+  border-radius:var(--vx-radius);
+  pointer-events:none;
+  overflow:visible;
+}
+[data-xops-orbit][data-xops-square] { --vx-radius:22% }
+[data-xops-orbit="0"]:not([data-xops-custom]) { --vx-accent:#b3bbc4 }
+[data-xops-orbit="1"]:not([data-xops-custom]) { --vx-accent:#459bff;--vx-ink:#3569e8 }
+[data-xops-orbit="2"]:not([data-xops-custom]) { --vx-accent:#22d6ae;--vx-ink:#009470 }
+[data-xops-orbit="1"] { --vx-period:6s;--vx-edge:2px }
+[data-xops-orbit="2"] { --vx-period:4s;--vx-edge:2.4px }
+[data-xops-orbit="3"],[data-xops-orbit="4"] {
+  --vx-edge:3px;
+  --vx-icon:35%;
+  --vx-gap:4px;
+  --vx-period:2.4s;
+  box-shadow:0 0 10px 2px color-mix(in srgb,var(--vx-accent) 48%,transparent);
+}
+[data-xops-orbit="3"] {
+  --vx-ink:color-mix(in srgb,var(--vx-accent) 65%,#ff6500);
+  --vx-band:conic-gradient(from 44deg,color-mix(in srgb,var(--vx-accent) 15%,transparent),
+    color-mix(in srgb,var(--vx-accent) 32%,transparent) 22%,var(--vx-ink) 64%,var(--vx-accent) 85%,#ffdc50);
+}
+[data-xops-orbit="4"] {
+  --vx-period:1.4s;
+  --vx-band:conic-gradient(from 35deg,var(--vx-accent),#bf55ff 21%,#257bfa 41%,#18d4e0 63%,#f453b4 87%,var(--vx-accent));
+}
+[data-xops-orbit]::before {
+  content:"";
+  position:absolute;
+  inset:calc(-1 * var(--vx-gap));
+  padding:var(--vx-edge);
+  box-sizing:border-box;
+  border-radius:inherit;
+  background:var(--vx-band);
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+}
+[data-xops-orbit] > svg.xops-orbit-icon {
+  display:block;
+  box-sizing:border-box;
+  width:var(--vx-icon);
+  height:var(--vx-icon);
+  position:absolute;
+  right:-4%;
+  top:76%;
+  padding:1px;
+  border-radius:50%;
+  background:var(--vx-ink);
+  color:white;
+  fill:currentColor;
+  box-shadow:0 1px 3px #0003;
+  pointer-events:none;
+}
+[data-xops-orbit="0"] > svg.xops-orbit-icon { background:#e6f7da;color:#508513 }
+[data-xops-orbit="0"][data-xops-custom] > svg.xops-orbit-icon { color:white;background:var(--vx-ink) }
+:is([data-xops-orbit="3"],[data-xops-orbit="4"]) > svg.xops-orbit-icon {
+  top:-7%;
+  right:-5%;
+  box-shadow:0 0 5px 1px color-mix(in srgb,var(--vx-accent) 78%,transparent);
+}
+[data-xops-orbit="3"]:not([data-xops-custom]) > svg.xops-orbit-icon { background:#ff7a00 }
+[data-xops-orbit="4"]:not([data-xops-custom]) > svg.xops-orbit-icon { background:#ef225c }
+
+:is(.xops-feed-info,#traffic-scale) :is(.speed,.xops-chip)[data-xops-speed] {
+  border:0;
+  border-radius:999px;
+  padding-inline:8px;
+  min-height:21px;
+  font-weight:650;
+  background:color-mix(in srgb,currentColor 14%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 18%,transparent);
+}
+#traffic-scale .speed[data-xops-speed] { color:var(--xops-accent) }
+@keyframes xops-orbit-rotate { to { transform:rotate(1turn) } }
+@keyframes xops-orbit-emphasis { 50% { transform:scale(1.08) } }
+@media (prefers-reduced-motion:no-preference) {
+  [data-xops-orbit][data-xops-motion] {
+    animation:xops-orbit-rotate var(--vx-period) linear infinite;
+  }
+  [data-xops-orbit][data-xops-motion] > svg.xops-orbit-icon {
+    animation:xops-orbit-rotate var(--vx-period) linear infinite reverse;
+  }
+  [data-xops-orbit][data-xops-paused], [data-xops-orbit][data-xops-paused] > svg.xops-orbit-icon {
+    animation-play-state:paused;
+  }
+  :is([data-testid^="UserAvatar-Container-"],[data-testid="Tweet-User-Avatar"],.traffic-avatar):hover > [data-xops-orbit]::before {
+    animation:xops-orbit-emphasis 440ms ease-out;
+  }
+}

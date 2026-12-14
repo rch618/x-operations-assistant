@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智能体直连 · X 运营助手</title>
+<style>
+body{background:#0c121a;color:#e8f2fa;font:15px/1.6 system-ui;margin:0}
+main{max-width:540px;margin:10vh auto;padding:32px;background:#131e2a;border:1px solid #2a3b4f;border-radius:20px}
+header{display:flex;justify-content:space-between;color:#70beff;font-weight:650}
+small{color:#63e3cb}h1{font-size:24px;overflow-wrap:anywhere}
+ol{padding-left:24px;color:#aac0d6}li:last-child{color:#ecf4ff}
+button{background:#78cbff;color:#081624;border:0;padding:10px 15px;font-weight:bold;border-radius:10px;cursor:pointer}
+summary{cursor:pointer;color:#a3b7ca}details{margin-top:32px}#authorize{background:#ffcc83}
+p{overflow-wrap:anywhere;color:#a9bdd1}#error{color:#ffbf94}
+</style>
+<main><header>X 运营助手 · 智能体直连 <small>@__XOPS_ACCOUNT__</small></header>
+<h1>使用当前标签页交稿</h1>
+<p>本页将切换到 X 文章列表。请使用空闲的普通标签页，确认已登录目标账号。上传与验收共用此页，只存草稿。</p>
+<div id="xops-session">
+  <p id="xops-state" role="status">本机智能体 · 只存草稿</p>
+  <button id="xops-bind" type="button">使用当前页</button>
+  <div id="xops-receive" hidden>
+    <input id="xops-code" type="password" autocomplete="off" placeholder="本机一次性连接码">
+    <button id="xops-submit" type="button">连接</button>
+  </div>
+</div></main>
+<script src="agent-connect.js"></script></html>

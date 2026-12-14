@@ -1,0 +1,29 @@
+.board-settings { padding:0 12px 10px; color:#d8e5f2; font-size:12px }
+.board-settings .board-note,.board-settings small { color:#a8bed4; font-size:11px }
+.board-settings .board-note { padding:1px 0 8px }
+.board-settings .board-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 12px }
+.board-settings .board-wide { grid-column:1/-1 }
+.board-settings label { display:flex; align-items:center; padding:0; min-width:0; gap:6px; border:0 }
+.board-settings label.board-field { flex-direction:column; align-items:stretch; cursor:default; gap:4px }
+.board-settings :is(input:not([type=checkbox]),textarea,select) {
+  appearance:auto; margin:0; background:#101923; border:1px solid #34475c; border-radius:7px;
+  color:#e5eff9; padding:6px 8px; min-width:0; width:100%; height:32px; font:inherit; cursor:auto
+}
+.board-settings :is(input[type=color],select) { cursor:pointer }
+.board-settings input[type=color] { padding:2px 4px }
+.board-settings input:invalid { border-color:#f3968b }
+.board-settings input:not([type=checkbox])::after,.board-settings .board-columns input::after { display:none }
+.board-settings textarea { height:auto; resize:vertical }
+.board-settings .board-columns { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.board-settings .board-columns label { padding:7px; cursor:grab; background:#1d2c3c; border-radius:7px; white-space:nowrap }
+.board-settings .board-columns label::before { content:"⠿"; color:#98aec3 }
+.board-settings .board-columns label[data-target] { box-shadow:inset 0 0 0 1px #7ccaff }
+.board-settings .board-columns input { appearance:auto; margin:0; width:14px; height:14px; accent-color:#62b7fd; cursor:pointer }
+.board-settings .board-corners { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px }
+.board-settings .board-corners button[aria-pressed=true] { box-shadow:inset 0 0 0 1px #78c9ff; color:#e8f6ff }
+.board-settings details { margin:10px 0 0; padding:0; border:0; border-top:1px solid #344356; border-radius:0; background:transparent }
+.board-settings details>summary { display:list-item; padding:9px 0 3px; color:#93d0ff; cursor:pointer }
+.board-settings details[open]>summary { padding-bottom:10px }
+.board-settings button { padding:6px; color:#9ad6ff; background:#24374a; border-radius:7px }
+.board-settings button:hover { background:#30465e }
+.board-settings :is(summary,select,textarea):focus-visible { outline:2px solid #80cdff; outline-offset:2px }

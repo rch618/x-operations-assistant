@@ -1,0 +1,15 @@
+/dist/
+/node_modules/
+/work/
+/artifacts/
+*.zip
+*.log
+*.pem
+*.key
+*.env
+.env.*
+**/agent-pair.json
+**/agent-ego-*.json
+**/agent-pair.json.*.tmp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {createRequire} from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import {fileURLToPath} from "node:url";
+
+const root=fileURLToPath(new URL("../",import.meta.url));
+const run=(...args)=>spawnSync(process.execPath,args,{cwd:root,encoding:"utf8",windowsHide:true});
+const load=createRequire(import.meta.url);
+const built="dist/xops_example";
+const file=name=>path.join(root,built,name);
+const read=name=>fs.readFileSync(file(name),"utf8");
+const success=r=>assert.equal(r.status,0,r.stderr);
+test("invalid handles are rejected before building",()=>{
+  for(const value of ["../escape","a b","1234567890123456"])assert.equal(run("scripts/build.mjs",value).status,2);
+});
+test("bind an unpacked extension to a single local handle",()=>{
+  success(run("scripts/build.mjs","@XOps_Example"));
+  const manifest=JSON.parse(read("manifest.json"));
+  assert.equal(manifest.version,JSON.parse(fs.readFileSync(path.join(root,"package.json"))).version);
+  assert.ok(read("studio/bridge.js").includes('"xops_example"'));
+  assert.ok(read("studio/agent-actions.js").includes('owner="xops_example"'));
+  assert.ok(read("studio/agent-worker.js").includes('reply:"off",publish:"off",schedule:"off"'));
+  assert.deepEqual(JSON.parse(read("studio/agent-pair.json")),{});
+  for(const name of [manifest.background.service_worker,manifest.action.default_popup,...Object.values(manifest.icons),
+    ...manifest.content_scripts.flatMap(c=>[...c.js,...(c.css||[])])])assert.ok(fs.existsSync(file(name)),name);
+  for(const entry of fs.readdirSync(file("."),{recursive:true})){
+    if(!/\.(js|cjs|html|json|css|ps1)$/.test(entry))continue;
+    assert.equal(read(entry).includes("__XOPS_ACCOUNT__"),false,entry);
+    if(/\.(js|cjs)$/.test(entry))success(run("--check",file(entry)));
+  }
+});
+test("offline Markdown and image handoff uses no browser",async()=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),"xops-public-"));
+  try {
+    const md=path.join(temp,"example.md");
+    fs.writeFileSync(md,"# Local sample\n\n![Logo](logo.png)\n");
+    fs.copyFileSync(file("icons/studio-16.png"),path.join(temp,"logo.png"));
+    const result=run(file("studio/agent.cjs"),md,temp,temp);
+    success(result);
+    const data=JSON.parse(result.stdout);
+    assert.equal(data.status,"prepared_locally");
+    assert.equal(data.images,1);
+    const JSZip=load(file("studio/vendor/jszip.min.js"));
+    const archive=await JSZip.loadAsync(fs.readFileSync(data.file));
+    assert.deepEqual(Object.keys(archive.files).sort(),["example.md","logo.png"]);
+    assert.equal(await archive.file("example.md").async("string"),fs.readFileSync(md,"utf8"));
+    fs.writeFileSync(md,"# Invalid\n\n![Outside](../outside.png)\n");
+    assert.notEqual(run(file("studio/agent.cjs"),md,temp,temp).status,0);
+  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+});

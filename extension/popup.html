@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>X 运营助手</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="studio/velocity.css">
+  <script defer src="studio/icons.js"></script>
+  <link rel="stylesheet" href="board-settings.css">
+  <script defer src="studio/leaderboard.js"></script>
+  <script defer src="board-settings.js"></script>
+  <script defer src="traffic-settings.js"></script>
+  <script defer src="studio/people.js"></script>
+  <script defer src="tag-settings.js"></script>
+  <script defer src="popup.js"></script>
+  <script defer src="studio/agent-connect.js"></script>
+  <script defer src="agent-panel.js"></script>
+  <link rel="stylesheet" href="agent-panel.css">
+</head>
+<body>
+  <header>
+    <img class="logo" src="icons/studio-128.png" width="41" height="41" alt="">
+    <div><h1>X 运营助手</h1><div class="muted" id="account"></div></div>
+    <button id="theme" type="button" aria-label="切换主题">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <g class="day"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+        <path class="night" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
+      </svg>
+    </button>
+    <button id="lang" data-prepend="translate" type="button">English</button>
+  </header>
+  <nav>
+    <button data-panel="home" aria-pressed="true"><i data-icon="home"></i><span data-en="Agent">智能体</span></button>
+    <button data-panel="top" aria-pressed="false"><i data-icon="top"></i><span data-en="Top posts">当前页热榜</span></button>
+    <button data-panel="ai" aria-pressed="false"><i data-icon="ai"></i><span data-en="AI replies">AI 评论</span></button>
+    <button data-panel="reader" aria-pressed="false"><i data-icon="reader"></i><span data-en="Reading">阅读设置</span></button>
+  </nav>
+  <main>
+    <section id="home">
+      <div id="xops-session">
+        <div class="row">
+          <strong data-en="Agent control">Agent 控制中心</strong>
+          <span id="agent-state" class="muted"></span>
+          <button type="button" id="agent-pause" disabled></button>
+        </div>
+        <div class="row">
+          <span id="xops-state" role="status" class="muted" data-en="Local agent · Drafts only">本机交稿 · 只存草稿</span>
+          <button type="button" id="xops-bind" data-en="Use this tab">使用当前页</button>
+        </div>
+        <div id="xops-receive" hidden>
+          <input type="password" id="xops-code" placeholder="本机一次性连接码" autocomplete="off">
+          <button type="button" id="xops-submit" data-en="Connect">连接</button>
+        </div>
+        <details hidden id="xops-review"><summary data-en="Review verified draft">核对已验收草稿</summary>
+          <p id="agent-title"></p>
+          <button id="xops-confirm" type="button"></button>
+        </details>
+      </div>
+      <div id="agent-policy">
+        <div class="row"><i data-icon="shield"></i><strong data-en="Agent permissions">操作权限</strong>
+          <span class="muted" id="agent-status" role="status"></span></div>
+        <div id="agent-rules"></div>
+        <div class="muted" data-en="Choose an action on the left. Changing permissions never runs it.">点左侧操作名核对目标，右侧只设置权限。</div>
+      </div>
+      <div id="agent-plan" hidden><span></span><button id="plan-cancel" data-en="Cancel schedule">取消计划</button></div>
+      <div id="agent-action" hidden>
+        <div class="row"><strong id="action-name"></strong><button id="action-close" data-en="Close">收起</button></div>
+        <p id="action-hint"></p>
+        <label id="action-time" hidden><span data-en="Local time">本地时间</span><input type="datetime-local" id="action-at"></label>
+        <div id="action-preview" role="status"></div>
+        <div class="row"><button id="action-check" data-en="Check current tab">核对当前页</button><button hidden id="action-run"></button></div>
+      </div>
+      <div id="agent-links">
+        <button data-to="reply"><i data-icon="review"></i><span data-en="Review replies">回复审核</span><b id="pending"></b></button>
+        <button id="agent-log" aria-expanded="false" aria-controls="agent-history"><i data-icon="plan"></i><span data-en="Recent tasks">最近任务</span></button>
+      </div>
+      <div id="agent-history" hidden></div>
+      <dialog id="agent-dialog" aria-labelledby="agent-question">
+        <strong id="agent-question"></strong><p id="agent-detail"></p>
+        <div class="row"><button id="agent-cancel" data-en="Cancel">取消</button><button id="agent-accept"></button></div>
+      </dialog>
+    </section>
+    <section id="top" hidden>
+      <div class="row"><strong id="total"></strong><button type="button" data-browse data-prepend="display" data-en="Display settings">浏览设置</button><button type="button" id="read" data-prepend="refresh" data-en="Refresh">重新读取</button></div>
+      <div class="muted" data-en="Average views per hour · Auto-updates · Click to scroll to post">按发布以来平均每小时浏览量排序 · 自动更新 · 点击滑到原帖</div>
+      <div id="list"></div>
+      <button id="board" data-prepend="board" class="primary" data-en="Open floating leaderboard">打开悬浮热榜并开启页面增强</button>
+      <div class="muted" role="status" id="board-status"></div>
+      <details class="preferences">
+        <summary data-prepend="settings" data-en="Floating board preferences">悬浮热榜设置</summary>
+        <div class="board-settings"></div>
+      </details>
+      <button data-to="feed" class="more" data-prepend="filter" data-en="Filter and export">筛选与导出</button>
+    </section>
+    <section id="reader" hidden>
+      <button type="button" data-browse class="row">
+        <i data-icon="display"></i>
+        <strong data-en="Display settings">浏览设置</strong><span class="muted" data-en="Speed tiers, icons and colors">流速分档、图标与配色</span><i data-icon="next"></i>
+      </button>
+      <button type="button" id="open-tags" class="row">
+        <i data-icon="badge"></i>
+        <strong data-en="Tag settings">标签设置</strong><span class="muted" data-en="Choose each tag and color">逐项设置粉丝、关系、主题等标签</span><i data-icon="next"></i>
+      </button>
+      <label class="master"><strong data-prepend="lightning" data-en="Enhance X timeline">启用 X 页面增强</strong><input type="checkbox" name="enabled" role="switch"></label>
+      <fieldset disabled>
+        <label><span data-prepend="position" data-en="Post and profile badges">推文和主页标签位置</span><select id="placement">
+          <option value="right" data-en="Below author, left">作者名字下方靠左</option>
+          <option value="below" data-en="Below author, right">作者名字下方靠右</option>
+          <option value="bottom" data-en="Bottom">底部</option>
+          <option value="beside" data-en="Beside name on profiles and lists">名字同行（主页和名单）</option>
+        </select></label>
+        <label><span data-prepend="position" data-en="Short speed unit (/h)">简写流速单位（/h）</span><input name="compactSpeed" type="checkbox" role="switch"></label>
+        <label><span data-prepend="width" data-en="Timeline width">时间线宽度</span><select id="width"><option value="0" data-en="Default">默认宽度</option></select></label>
+        <label><span data-prepend="bell" data-en="Mute notification badges">隐藏通知角标</span><button id="quiet" type="button"></button></label>
+        <label><span data-prepend="keyword" data-en="Collapse keyword matches">按关键词折叠帖子</span><input name="fold" type="checkbox" role="switch"></label>
+        <label class="words"><span data-en="Up to 40 keywords, separated by commas or lines">折叠词 · 每行一个或逗号分隔，最多 40 个</span><textarea id="keywords" rows="2" maxlength="600"></textarea></label>
+        <details class="preferences">
+          <summary data-prepend="filter" data-en="Reply filters">回复过滤</summary>
+          <label><span data-prepend="link" data-en="Link-only replies">折叠纯链接回复</span><input name="links" type="checkbox" role="switch"></label>
+          <label><span data-prepend="preset-3" data-en="Emoji-only replies">折叠纯表情回复</span><input name="emoji" type="checkbox" role="switch"></label>
+          <label><span data-prepend="copy" data-en="Duplicates on this page">折叠本页重复回复</span><input name="repeated" type="checkbox" role="switch"></label>
+          <button type="button" class="more" id="open-filter" data-prepend="filter" data-en="Advanced rules and exceptions">过滤强度、名单与高级规则</button>
+          <label><span data-prepend="shield" data-en="Possible promotions">折叠疑似推广引流回复</span><input name="bait" type="checkbox" role="switch"></label>
+        </details>
+        <details class="preferences">
+          <summary data-prepend="layout" data-en="Layout & reading tools">页面布局与阅读工具</summary>
+          <label><span data-prepend="sidebar" data-en="Hide sidebar">隐藏右侧栏</span><input name="hideSidebar" type="checkbox" role="switch"></label>
+        <label><span data-prepend="book" data-en="Reading tools and local bookmarks">阅读工具与本地书签</span><input name="reading" type="checkbox" role="switch"></label>
+        <label><span data-prepend="copy" data-en="Copy Markdown">复制 Markdown</span><input name="readingMarkdown" type="checkbox" role="switch"></label>
+        <label><span data-prepend="desk" data-en="Bookmark folders">书签文件夹</span><input name="readingFolders" type="checkbox" role="switch"></label>
+        <label><span data-prepend="list" data-en="Bookmark counts">显示收藏数</span><input name="readingCounts" type="checkbox" role="switch"></label>
+        <label><span data-prepend="display" data-en="Photo zoom and tall image scrolling">原图缩放与长图滚动</span><input name="photoZoom" type="checkbox" role="switch"></label>
+        <label><span data-prepend="list" data-en="Article outline">长文目录与阅读进度</span><input name="outline" type="checkbox" role="switch"></label>
+        <label><span data-prepend="article" data-en="Hide floating post button">隐藏侧边发帖按钮</span><input name="hidePost" type="checkbox" role="switch"></label>
+        <label><span data-prepend="layout" data-en="Compact navigation">精简导航文字</span><input name="compact" type="checkbox" role="switch"></label>
+        <label><span data-prepend="keyword" data-en="Quick mute word">选中文字添加折叠词</span><input name="quick" type="checkbox" role="switch"></label>
+        </details>
+      </fieldset>
+      <div id="notice" class="muted" role="status"></div>
+    </section>
+    <section id="tags" hidden>
+      <div class="backbar">
+        <button id="tags-back" type="button"><i data-icon="back"></i><span data-en="Back">返回</span></button>
+        <strong data-prepend="badge" data-en="Tag settings">标签设置</strong>
+        <span id="tags-status" role="status" data-en="Auto-save">自动保存</span>
+      </div>
+      <div class="tag-masters">
+        <label><span data-prepend="badge" data-en="Author tags">作者标签总开关</span><input name="relations" type="checkbox" role="switch"></label>
+        <label><span data-prepend="pulse" data-en="Views/h">流速标签</span><input name="badges" type="checkbox" role="switch"></label>
+      </div>
+      <div id="tags-tip" class="muted"></div>
+      <div id="tag-groups"></div>
+      <div class="muted" data-en="A profile card opens on the follower count. If the count is unavailable or hidden, a Profile tag takes its place.">开启资料卡后，悬停粉丝数可查看详情。没有粉丝数或关闭粉丝数时，显示「资料」入口。</div>
+    </section>
+    <section id="traffic" hidden>
+      <div class="backbar">
+        <button id="traffic-back" type="button"><i data-icon="back"></i> <span data-en="Back">返回</span></button>
+        <strong data-prepend="display" data-en="Display settings">浏览设置</strong>
+        <button id="traffic-reset" data-prepend="reset" type="button" data-en="Reset scale">恢复默认</button>
+      </div>
+      <div class="traffic-ring">
+        <span id="traffic-ring-title" data-en="Avatar ring">头像流速环</span>
+        <div id="traffic-ring-modes" role="group" aria-labelledby="traffic-ring-title">
+          <button type="button" data-ring-mode="off" aria-pressed="false" data-en="Off">关闭</button>
+          <button type="button" data-ring-mode="static" aria-pressed="true" data-en="Static">静态</button>
+          <button type="button" data-ring-mode="motion" aria-pressed="false" data-en="Animated">动效</button>
+        </div>
+      </div>
+      <form id="traffic-scale" novalidate>
+        <div class="traffic-grid">
+          <span data-en="Minimum views/h">每小时浏览下限</span><span data-en="Icon">图标</span><span data-prepend="palette" data-en="Color">颜色</span><span data-en="Badge preview">标签预览</span>
+        </div>
+        <div id="traffic-rows"></div>
+        <label class="traffic-grid">
+          <span data-prepend="display" data-en="Try a value">模拟流速</span>
+          <input id="traffic-sample" type="number" min="0" step="any" value="12000">
+          <output id="traffic-preview" class="speed" for="traffic-sample"></output>
+        </label>
+        <div class="row">
+          <div class="muted" id="traffic-note" role="status"></div>
+          <button class="primary" id="traffic-save" data-prepend="check" type="submit" data-en="Save scale">保存分档</button>
+        </div>
+      </form>
+    </section>
+    <section id="workspace" hidden>
+      <div class="backbar">
+        <button id="back" type="button"><i data-icon="back"></i> <span data-en="Back">返回</span></button>
+        <strong id="title"></strong>
+        <button id="review" data-prepend="review" data-to="reply" type="button" data-en="Review replies">回复审核</button>
+      </div>
+      <div id="loading" class="muted" role="status" data-en="Loading…">加载中…</div>
+      <iframe id="studio" name="studio" title="X 运营助手"></iframe>
+    </section>
+  </main>
+  <footer><i data-icon="shield"></i><span data-en="Draft delivery never publishes · Review replies first">交稿不自动发布 · 回复需本人确认</span><button id="version" type="button" popovertarget="changes"></button></footer>
+  <section id="changes" popover>
+    <header><strong data-en="What's new">本次更新</strong><button type="button" popovertarget="changes" popovertargetaction="hide" data-en="Close">关闭</button></header>
+    <p data-en="Choose names, handles or both. Scroll the ranking without a scrollbar. Grok and Chat open above it.">流速榜可选昵称、@账号或两者。隐藏滚动条，保留滚动。Grok 和聊天面板在榜单上方显示。</p>
+    <p data-en="Post details use the author header for badge placement. Profiles and lists also support inline badges.">帖子详情的标签跟随作者栏，主页和名单可单独选择「名字同行」。</p>
+    <p data-en="Agent control · Click the action name to review the current tab. New actions require fresh consent.">智能体 · 点左侧操作名核对当前页。旧版预设的长期允许需重新开启。定时发布需要保持浏览器和原稿页打开。</p>
+    <p data-en="Leaderboard · Refreshing this tab preserves the open, minimized or closed state.">流速榜 · 刷新当前标签页后保留展开、贴边收起或关闭状态。</p>
+    <p data-en="Photos · Keep your place when opening, switching and closing photos, even with Hot only on.">看图 · 打开图片、切换和关闭时保留时间线位置，兼容「仅看热帖」。</p>
+    <p data-en="API keys · Save once on this device. Keys stay with their service and URL across updates.">AI 评论 · 密钥按服务和地址保存在本机，更新后可继续使用。</p>
+    <p data-en="Speed badges · All five levels use the same subtle outline and tinted background.">流速标签 · 五档统一使用浅底和细描边，保留自选颜色和图标。</p>
+  </section>
+</body>
+</html>

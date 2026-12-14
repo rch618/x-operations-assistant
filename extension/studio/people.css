@@ -1,0 +1,43 @@
+.people-work .people-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+.people-work details .people-form { margin-block: 12px; }
+.people-work .people-form > label { display: grid; gap: 5px; }
+.people-work .ops-row > label { display: inline-flex; gap: 5px; align-items: center; }
+.people-work .people-scroll { min-width: 0; overflow-x: auto; }
+.people-work table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.people-work th, .people-work td {
+  text-align: start;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.people-work th { font-size: 13px; color: var(--sub); }
+.people-work tr td:is(:first-child, :nth-child(3)) { max-width: 260px; overflow-wrap: anywhere; white-space: normal; }
+.people-work td button { min-height: 30px; padding: 3px 9px; margin-inline-end: 5px; }
+.people-work td button[aria-pressed="true"] { color: var(--accent); background: var(--soft); }
+.people-work .people-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.people-stats > div { display:flex; flex-direction:column; gap:6px; padding:13px 16px; background:#182432; color:#bfccdf; font-size:12px; border:1px solid #2b3c51; border-radius:10px; }
+.people-stats strong { color:#f2f6fc; font-size:23px; font-variant-numeric:tabular-nums; }
+.people-stats > div:nth-child(3) strong { color:#6ce1c2; }
+.people-stats > div:last-child strong { color:#8fcaff; }
+.people-work .people-composition { display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:center; margin-block:10px; }
+.people-work .people-band { display:grid; grid-template-columns:118px 1fr 44px; align-items:center; gap:8px; line-height:1.8; font-size:12px; }
+.people-work .people-band progress { width:100%; height:8px; accent-color:var(--accent); }
+.people-work .people-trend,.people-work td small { color:var(--ops-teal); }
+.people-work td small { display:block; font-size:11px; margin-top:3px; }
+.people-work .people-id { display:flex; gap:7px; align-items:center; color:inherit; cursor:pointer; }
+.people-work .people-id strong { font-weight:600; }
+.people-work .people-flags { gap:9px 16px; padding-block:10px; }
+.people-work .people-flags label { min-height:22px; }
+.people-work details summary { cursor:pointer; color:var(--accent); font-size:14px; font-weight:600; }
+.people-work #people-prefs > .ops-muted { margin-block:12px; }
+.people-work #people-prefs > label { gap:6px; }
+.people-work .people-scroll td:last-child { min-width:170px; }
+@media(max-width:740px) {
+  .people-work .people-stats { grid-template-columns:1fr 1fr; }
+  .people-work .people-composition { grid-template-columns:1fr; }
+}
