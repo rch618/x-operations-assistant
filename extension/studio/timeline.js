@@ -11,8 +11,7 @@
   const {iconKey,readIcons,neutral} = XOpsIcons;
   let velocityIcons = readIcons();
   const paletteKey = "xOpsVelocityColorsV1";
-  const defaultNight = ["#6ce5b6","#81c6ff","#d0adff","#ffb454","#ff424e"];
-  const defaultDay = ["#147452","#0864b0","#6942ad","#9c4d06","#cc1225"];
+  const {night:defaultNight,day:defaultDay,readLimits} = XOpsIcons.scale;
   let colors = defaultNight;
   function setColors(value) {
     colors=defaultNight.map((color,i)=>Array.isArray(value) && typeof value[i]==="string" && /^#[0-9a-f]{6}$/i.test(value[i]) ? value[i].toLowerCase() : color);
@@ -26,12 +25,9 @@
   }
   const format = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
   const floorKey="xOpsVelocityFloorV1";
-  let limits, floor=0;
+  let limits, floor;
   function setLimits(values, minimum) {
-    const rates = Array.isArray(values) ? values.slice(0, 4) : [];
-    limits = rates.length === 4 && rates.every((v, i) => Number.isFinite(v) && v > (rates[i - 1] ?? 0))
-      ? rates : [100, 1000, 10000, 100000];
-    floor=Number.isInteger(minimum) && minimum>=0 && minimum<limits[0] ? minimum : 0;
+    [floor,...limits] = readLimits(values,minimum);
   }
   setLimits();
   const expanded = new Set();
@@ -528,7 +524,6 @@
   function tint(node,level) {
     const color=level<0 ? neutral.night : colors[level];
     node.style.setProperty("--xops-accent",color);
-    node.toggleAttribute("data-xops-custom",color!==defaultNight[level]);
   }
   function updateOrbit(article,badge,post,level) {
     if (!prefs?.ring || level==null || level<0) return removeOrbit(badge);

@@ -185,7 +185,23 @@ globalThis.XOpsIcons = (() => {
     return icon;
   }
   const iconKey = "xOpsVelocityIconsV1";
-  const defaults = Object.freeze(["leaf","trend-up","lightning","rocket-launch","fire"]);
+  const defaults = Object.freeze(["leaf","plant","lightning","fire","rocket-launch"]);
+  const limits = Object.freeze([200,1000,5000,10000,50000]);
+  const valid = list => list.length===5 && list.every((n,i) =>
+    Number.isInteger(n) && n > (i ? list[i-1] : -1) && n <= 1e12);
+  function readLimits(list, floor) {
+    // Older saved scales stored only four thresholds, with an implicit zero floor.
+    const saved = Array.isArray(list) ? list.slice(0,4) : [];
+    const legacy = valid([0,...saved]);
+    const steps = legacy ? saved : limits.slice(1);
+    const next = [floor,...steps];
+    return valid(next) ? next : legacy ? [0,...steps] : limits.slice();
+  }
+  const scale = Object.freeze({
+    limits, valid, readLimits,
+    night:Object.freeze(["#70ffc8","#fb9828","#ff5638","#fe2a2a","#fe20f6"]),
+    day:Object.freeze(["#147452","#9c4d06","#b3361d","#cc1225","#a50c9e"])
+  });
   const groups = Object.freeze({
     duotone: Object.freeze(["duotone-article","article","custom","radar","preset-4","duotone-broadcast","duotone-chat-centered-text","review","duotone-chat-circle-text","duotone-seal-check","people","duotone-users","duotone-user-switch","plan","duotone-calendar-dots","duotone-calendar-star","feed","duotone-browsers","layout","duotone-chart-bar","board","report","supporters","duotone-hand-heart","duotone-planet","desk","duotone-book-bookmark","duotone-books"]),
     bold: Object.freeze(["bold-leaf","bold-plant","pulse","bold-trend-up","bold-chart-line-up","bold-waves","bold-wind","bold-rocket-launch","bold-lightning","bold-fire","bold-fire-simple","bold-identification-card","bold-user-list","bold-users-three","mutual","bold-handshake","bold-user-check","bold-user-plus","reply","bold-sparkle","bold-star-four","code","bold-paint-brush-broad","bold-camera","bold-pen-nib","topic","bold-seal-check","bold-medal"]),
@@ -197,5 +213,5 @@ globalThis.XOpsIcons = (() => {
   // A known rate below all five tiers still has a neutral, readable label.
   const neutral = Object.freeze({icon:"pulse",day:"#52657b",night:"#b6c3d3"});
   const velocity = (level,css="",list=defaults) => make(level<0?neutral.icon:list[level],css);
-  return Object.freeze({make,velocity,neutral,iconKey,groups,defaults,readIcons});
+  return Object.freeze({make,velocity,neutral,iconKey,groups,defaults,readIcons,scale});
 })();

@@ -22,9 +22,6 @@
   overflow:visible;
 }
 [data-xops-orbit][data-xops-square] { --vx-radius:22% }
-[data-xops-orbit="0"]:not([data-xops-custom]) { --vx-accent:#b3bbc4 }
-[data-xops-orbit="1"]:not([data-xops-custom]) { --vx-accent:#459bff;--vx-ink:#3569e8 }
-[data-xops-orbit="2"]:not([data-xops-custom]) { --vx-accent:#22d6ae;--vx-ink:#009470 }
 [data-xops-orbit="1"] { --vx-period:6s;--vx-edge:2px }
 [data-xops-orbit="2"] { --vx-period:4s;--vx-edge:2.4px }
 [data-xops-orbit="3"],[data-xops-orbit="4"] {
@@ -70,15 +67,11 @@
   box-shadow:0 1px 3px #0003;
   pointer-events:none;
 }
-[data-xops-orbit="0"] > svg.xops-orbit-icon { background:#e6f7da;color:#508513 }
-[data-xops-orbit="0"][data-xops-custom] > svg.xops-orbit-icon { color:white;background:var(--vx-ink) }
 :is([data-xops-orbit="3"],[data-xops-orbit="4"]) > svg.xops-orbit-icon {
   top:-7%;
   right:-5%;
   box-shadow:0 0 5px 1px color-mix(in srgb,var(--vx-accent) 78%,transparent);
 }
-[data-xops-orbit="3"]:not([data-xops-custom]) > svg.xops-orbit-icon { background:#ff7a00 }
-[data-xops-orbit="4"]:not([data-xops-custom]) > svg.xops-orbit-icon { background:#ef225c }
 
 :is(.xops-feed-info,#traffic-scale) :is(.speed,.xops-chip)[data-xops-speed] {
   border:0;

@@ -3,18 +3,8 @@
 const XTrafficSettings = (() => {
   const limitsKey = "xOpsRadar.thresholds.v1", colorsKey = "xOpsVelocityColorsV1";
   const floorKey = "xOpsVelocityFloorV1";
-  const defaults = [0,100,1000,10000,100000];
+  const {limits:defaults,night:palette,valid,readLimits} = XOpsIcons.scale;
   const neutralColor = "light-dark("+XOpsIcons.neutral.day+","+XOpsIcons.neutral.night+")";
-  const palette = ["#6ce5b6","#81c6ff","#d0adff","#ffb454","#ff424e"];
-  const valid = list => list.length===5 && list.every((n,i) =>
-    Number.isInteger(n) && n > (i ? list[i-1] : -1) && n <= 1e12);
-  function readLimits(list, floor=0) {
-    const steps=Array.isArray(list) ? list.slice(0,4) : [];
-    const next=[floor,...steps];
-    if (valid(next)) return next;
-    if (valid([0,...steps])) return [0,...steps];
-    return valid([floor,...defaults.slice(1)]) ? [floor,...defaults.slice(1)] : defaults;
-  }
   const readColors = list => palette.map((value,i) => /^#[\da-f]{6}$/i.test(list?.[i]) ? list[i] : value);
   const level = (rate,limits) => limits.filter(value => rate >= value).length - 1;
   function mount(data, t, format) {
@@ -136,10 +126,6 @@ const XTrafficSettings = (() => {
     };
     const values = () => rows.map(row => row.min.valueAsNumber);
     const swatches = () => rows.map(row => row.color.value);
-    function accent(node,tier,color) {
-      node.style.setProperty("--xops-accent",color);
-      node.toggleAttribute("data-xops-custom",color.toLowerCase()!==palette[tier]);
-    }
     function paintRings() {
       for (const button of ringButtons) button.setAttribute("aria-pressed",String(button.dataset.ringMode===mode));
       rows.forEach(({avatar,color},i)=>{
@@ -151,7 +137,7 @@ const XTrafficSettings = (() => {
           avatar.append(orbit);
         }
         orbit.toggleAttribute("data-xops-motion",mode==="motion");
-        accent(orbit,i,color.value);
+        orbit.style.setProperty("--xops-accent",color.value);
         if (orbit.firstElementChild?.dataset.xopsIcon!==draft[i])
           orbit.replaceChildren(XOpsIcons.velocity(i,"xops-orbit-icon",draft));
       });
@@ -171,7 +157,7 @@ const XTrafficSettings = (() => {
     };
     function paintBadge(badge,tier,value,color) {
       badge.dataset.xopsSpeed = String(tier);
-      accent(badge,tier,color);
+      badge.style.setProperty("--xops-accent",color);
       badge.title = value==null ? "" : format(value)+t(" 浏览/时"," views/h");
       badge.replaceChildren(XOpsIcons.velocity(tier,"",draft),value==null ? "—" : compact.format(value)+"/h");
     }
@@ -190,7 +176,6 @@ const XTrafficSettings = (() => {
       if (available) paintBadge(preview,tier,n,tier<0?neutralColor:hues[tier]);
       else {
         delete preview.dataset.xopsSpeed;
-        preview.removeAttribute("data-xops-custom");
         preview.style.removeProperty("--xops-accent");
         preview.title = "";
         preview.textContent = "—";
@@ -212,7 +197,7 @@ const XTrafficSettings = (() => {
       note.textContent = valid(values()) ? t("分档设置尚未保存。","Unsaved scale changes.") :
         t("五档下限须为递增整数，首档可填 0。","Use five increasing integers starting at 0 or above.");
     }
-    async function save(next, hues, selected) {
+    async function save(next, hues, selected, reset=false) {
       if (!valid(next)) {
         note.textContent = t("五档下限须为递增整数，首档可填 0。","Use five increasing integers starting at 0 or above.");
         return;
@@ -221,7 +206,17 @@ const XTrafficSettings = (() => {
         const prior = (await chrome.storage.local.get(limitsKey))[limitsKey];
         // Radar stores its independent breakout multiple as the fifth entry.
         const multiple = Number.isFinite(prior?.[4]) ? prior[4] : 3;
-        await chrome.storage.local.set({[floorKey]:next[0],[limitsKey]:[...next.slice(1),multiple],[colorsKey]:hues,[iconKey]:selected});
+        const settings = {[floorKey]:next[0],[limitsKey]:[...next.slice(1),multiple],[colorsKey]:hues,[iconKey]:selected};
+        if (reset) {
+          await navigator.locks.request(lensKey,async()=>{
+            const current = (await chrome.storage.local.get(lensKey))[lensKey];
+            await chrome.storage.local.set({...settings,[lensKey]:{...current,ring:true,ringMotion:false}});
+            mode = "static";
+            sample.value = sample.defaultValue;
+          });
+        } else {
+          await chrome.storage.local.set(settings);
+        }
         icons = selected;
         limits = next;
         colors = hues;
@@ -232,7 +227,7 @@ const XTrafficSettings = (() => {
       }
     }
     form.onsubmit = event => { event.preventDefault(); save(values(),swatches(),draft.slice()); };
-    el("reset").onclick = () => save(defaults,palette,readIcons());
+    el("reset").onclick = () => save(defaults,palette,readIcons(),true);
     return {
       visible: rate => Number.isFinite(rate),
       color: rate => colors[level(rate,limits)] ?? neutralColor,

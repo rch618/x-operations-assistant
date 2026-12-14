@@ -14,6 +14,15 @@ const built="dist/xops_example";
 const file=name=>path.join(root,built,name);
 const read=name=>fs.readFileSync(file(name),"utf8");
 const success=r=>assert.equal(r.status,0,r.stderr);
+test("velocity defaults and legacy saved scales",()=>{
+  load(path.join(root,"extension/studio/icons.js"));
+  const {scale,readIcons}=globalThis.XOpsIcons;
+  assert.deepEqual(scale.readLimits(),[200,1000,5000,10000,50000]);
+  assert.deepEqual(readIcons(),["leaf","plant","lightning","fire","rocket-launch"]);
+  assert.deepEqual(scale.night,["#70ffc8","#fb9828","#ff5638","#fe2a2a","#fe20f6"]);
+  assert.deepEqual(scale.readLimits([100,1000,10000,100000,7]),[0,100,1000,10000,100000]);
+  assert.deepEqual(scale.readLimits([500,2000,5000,60000,4],25),[25,500,2000,5000,60000]);
+});
 test("invalid handles are rejected before building",()=>{
   for(const value of ["../escape","a b","1234567890123456"])assert.equal(run("scripts/build.mjs",value).status,2);
 });
