@@ -25,6 +25,13 @@
   }
   function fields(props, id, handle) {
     const tweet = props?.tweet || props?.tweetResult?.result || props?.tweet_results?.result;
+    if (!tweet) return;
+    // A repost links to the original. Never borrow counters from a quoted post.
+    return matchingPost(tweet,id,handle) ||
+      matchingPost(tweet.retweeted_status,id,handle) ||
+      matchingPost(tweet.legacy?.retweeted_status_result?.result,id,handle);
+  }
+  function matchingPost(tweet, id, handle) {
     if (!tweet || String(tweet.id_str ?? tweet.rest_id ?? tweet.legacy?.id_str) !== id) return;
     const profile=userFields(tweet.user || tweet.core?.user_results?.result,handle);
     if (!profile) return;

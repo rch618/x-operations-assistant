@@ -237,7 +237,7 @@
     if (!status || !Number.isFinite(published)) return null;
     const author = status[1];
     const text = article.querySelector('[data-testid="tweetText"]');
-    return {
+    const post = {
       author,
       displayName:full ? displayNameOf(article,author) : "",
       own: Boolean(account) && account.toLowerCase() === author.toLowerCase(),
@@ -246,6 +246,14 @@
       postedAt: new Date(published).toISOString(),
       ...readMetrics(article, full)
     };
+    // The action row can omit views even when the rendered post has a count.
+    // Re-read the exact post on each pass so virtualized rows and late counts stay current.
+    if (post.views == null) {
+      const {metrics,profile} = readPostFields(article,post);
+      post.views = metrics.views ?? null;
+      if (Object.keys(profile).length) attachedFields.set(article,{url:post.url,profile});
+    }
+    return post;
   }
 
   function readMedia(article) {

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import {fileURLToPath} from "node:url";
+import {runInNewContext} from "node:vm";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
 const run=(...args)=>spawnSync(process.execPath,args,{cwd:root,encoding:"utf8",windowsHide:true});
@@ -22,6 +23,35 @@ test("velocity defaults and legacy saved scales",()=>{
   assert.deepEqual(scale.night,["#70ffc8","#fb9828","#ff5638","#fe2a2a","#fe20f6"]);
   assert.deepEqual(scale.readLimits([100,1000,10000,100000,7]),[0,100,1000,10000,100000]);
   assert.deepEqual(scale.readLimits([500,2000,5000,60000,4],25),[25,500,2000,5000,60000]);
+});
+test("rendered views belong to the linked post and author, including reposts",()=>{
+  const listeners={};
+  const document={addEventListener:(key,fn)=>{listeners[key]=fn;}};
+  const location={origin:"https://x.com"};
+  class CustomEvent { constructor(type,options){this.type=type;this.detail=options.detail;} }
+  runInNewContext(fs.readFileSync(path.join(root,"extension/studio/post-fields.js"),"utf8"),{document,location,CustomEvent});
+  const linked={id_str:"123",user:{screen_name:"sample"},views:{count:"480"}};
+  const wrapper={id_str:"456",user:{screen_name:"other"},views:{count:"9999"}};
+  function read(tweet){
+    let views;
+    const article={
+      matches:()=>true,getClientRects:()=>[{}],
+      closest:selector=>selector.startsWith("article")?article:null,
+      querySelector:selector=>selector.includes("time[datetime]")?{closest:()=>({origin:location.origin,pathname:"/sample/status/123"})}:null,
+      __reactFiber$test:{memoizedProps:{tweet}},
+      dispatchEvent:event=>{views=JSON.parse(event.detail).metrics.views;}
+    };
+    listeners["xops:read-public-post"]({target:article});
+    return views;
+  }
+  assert.equal(read(linked),480);
+  assert.equal(read({...linked,views:{count:"0"}}),0);
+  assert.equal(read({...wrapper,retweeted_status:linked}),480);
+  assert.equal(read({...wrapper,legacy:{retweeted_status_result:{result:linked}}}),480);
+  assert.equal(read({...wrapper,quoted_status:linked}),undefined);
+  assert.equal(read({...linked,user:wrapper.user}),undefined);
+  assert.equal(read({...linked,user:{...linked.user,protected:true}}),undefined);
+  assert.equal(read({...linked,views:{count:"-1"}}),undefined);
 });
 test("invalid handles are rejected before building",()=>{
   for(const value of ["../escape","a b","1234567890123456"])assert.equal(run("scripts/build.mjs",value).status,2);
