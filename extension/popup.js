@@ -221,7 +221,7 @@
     else if (route === "top") refresh();
   });
   const inputs = [...document.querySelectorAll('#reader input[type="checkbox"], #tags .tag-masters input')];
-  const defaults = { enabled:false, badges:true, relations:true, hideSidebar:false, fold:false, reading:true, readingMarkdown:true, readingFolders:true, readingCounts:true, photoZoom:true, compactSpeed:true, outline:true, width:0, keywords:[], quietUntil:0 };
+  const defaults = { enabled:false, badges:true, relations:true, hideSidebar:false, fold:false, reading:true, readingMarkdown:true, readingFolders:true, readingCounts:true, photoZoom:true, viewCounts:true, compactSpeed:true, outline:true, width:0, keywords:[], quietUntil:0 };
   let settings = {...defaults,...data.xOpsFeed};
   let lensPrefs = data[lensKey] || {};
   const updateTags = XTagSettings.mount(t,saveTag);
@@ -319,6 +319,7 @@
   $("board").onclick = async () => {
     let result;
     try { result = await chrome.tabs.sendMessage(tab.id,{type:"xops:board"}); } catch {}
+    if (result?.ok) refresh();
     $("board-status").textContent = result?.ok
       ? t("悬浮热榜已在当前 X 页面打开。","Floating board enabled on this X tab.")
       : t("请先在 @__XOPS_ACCOUNT__ 的 X 时间线打开，安装后请刷新。","Open from the @__XOPS_ACCOUNT__ timeline. Refresh after installation.");

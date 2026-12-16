@@ -67,6 +67,7 @@
     return "";
   }
   const badges = new Map();
+  const viewTotals = new Map();
   const style = document.createElement("style");
   let feed = {};
   let relations = {};
@@ -151,7 +152,7 @@
     bookmarks:metricSpec("bookmark removeBookmark unbookmark bookmarkCount","bookmarks",
       "\\bbookmarks?\\b|(?:已?(?:添加|加入)(?:到|至|了)?)?书签|收藏")
   };
-  const excludeMetric = ignored + ',.xops-feed-info,[data-testid="tweetText"],[data-testid="quoteTweet"],[data-testid="card.wrapper"]';
+  const excludeMetric = ignored + ',.xops-feed-info,.xops-view-total,[data-testid="tweetText"],[data-testid="quoteTweet"],[data-testid="card.wrapper"]';
   function readMetrics(article, full) {
     // Our fold hides the original action row. Its own counts must still be
     // readable or the next scan will reverse the filter and relayout the feed.
@@ -485,7 +486,7 @@
       if (!prior.xOpsFeed?.enabled) {
         feed = {badges:true, relations:true, ...prior.xOpsFeed, enabled:true};
         await chrome.storage.local.set({xOpsFeed:feed});
-      } else feed = prior.xOpsFeed;
+      } else feed = {badges:true, relations:true, ...prior.xOpsFeed};
       if (!onPublicPage()) return { ok:false, reason:"page" };
       if (accountName().toLowerCase() !== "__XOPS_ACCOUNT__") return { ok:false, reason:"account" };
       board.load(prior[board.key]);
@@ -729,6 +730,55 @@
   const scaled = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:2});
   const compactCount = n => n >= 1e8 ? scaled.format(n/1e8)+"亿" :
     n >= 1e4 ? scaled.format(n/1e4)+"万" : format.format(n);
+  function clearViewTotal(article) {
+    viewTotals.get(article)?.remove();
+    viewTotals.delete(article);
+  }
+  function updateViewTotal(article, post) {
+    if (feed.viewCounts === false || !Number.isSafeInteger(post?.views) || article.hasAttribute(marker)) {
+      return clearViewTotal(article);
+    }
+    const belongs = node => node.closest(tweetSelector) === article &&
+      !node.closest(excludeMetric + ',div[role="link"]') &&
+      (!node.checkVisibility || node.checkVisibility({visibilityProperty:true,opacityProperty:true}));
+    // An accessible summary alone does not put a number on screen.
+    for (const node of article.querySelectorAll(metricSpecs.views.selector)) {
+      if (node.tagName === "A" && xPath(node) !== new URL(post.url).pathname + "/analytics") continue;
+      if (belongs(node) && /\d/.test(node.innerText)) return clearViewTotal(article);
+    }
+    const like = Array.from(article.querySelectorAll('[data-testid="like"],[data-testid="unlike"]')).find(belongs);
+    const row = like?.closest('[role="group"]');
+    if (!row || row === like || row.closest(tweetSelector) !== article || row.closest("a,button")) return clearViewTotal(article);
+    let anchor = like;
+    while (anchor.parentElement !== row) anchor = anchor.parentElement;
+    let total = viewTotals.get(article);
+    if (!total) {
+      total = document.createElement("button");
+      total.className = "xops-view-total";
+      total.type = "button";
+      const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      icon.setAttribute("viewBox","0 0 20 20");
+      icon.setAttribute("aria-hidden","true");
+      const bars = document.createElementNS(icon.namespaceURI,"path");
+      bars.setAttribute("d","M3 10v7h2v-7zM7 3v14h2V3zm4 4v10h2V7zm4 5v5h2v-5z");
+      bars.setAttribute("fill","currentColor");
+      icon.append(bars);
+      total.append(icon, document.createTextNode(""));
+      total.addEventListener("click",event=>{
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.isTrusted && feed.enabled && canReadBoard()) board.toggle(true);
+      });
+      viewTotals.set(article,total);
+    }
+    if (total.dataset.views !== String(post.views)) {
+      total.dataset.views = String(post.views);
+      total.lastChild.data = compactCount(post.views);
+      total.title = "累计浏览量 " + format.format(post.views) + " · 打开本页热榜";
+      total.setAttribute("aria-label",total.title);
+    }
+    if (anchor.nextElementSibling !== total) anchor.after(total);
+  }
   const tierOf=rate=>rate<floor ? -1 : limits.filter(bound=>rate>=bound).length;
   const tierName=level=>level<0?"base":String(level);
   function boardRate(rate,theme) {
@@ -1288,17 +1338,20 @@
       cells=visibleProfiles(account,listType);
       rememberProfiles(cells);
     } else { observed.clear(); attachedFields=new WeakMap(); }
-    if (active && (feed.badges || feed.relations || useRules || board.open)) {
+    if (active && (feed.viewCounts !== false || feed.badges || feed.relations || useRules || board.open)) {
       if (board.open) board.start();
       const keywords = Array.isArray(feed.keywords) ? feed.keywords.slice(0, 80)
         .filter(word => typeof word === "string").map(word => word.trim().slice(0, 80)).filter(Boolean) : [];
       for (const article of document.querySelectorAll(tweetSelector)) {
         visible.add(article);
-        decorate(article, readPost(article, account, board.open), keywords);
+        const post = readPost(article, account, board.open);
+        decorate(article, post, keywords);
+        updateViewTotal(article, post);
         if (visible.size === 100) break;
       }
     }
     for (const article of badges.keys()) if (!visible.has(article)) removeBadge(article);
+    for (const article of viewTotals.keys()) if (!visible.has(article)) clearViewTotal(article);
     decoratePeople(cells);
     if (expandedChip && (!active || !expandedChip.trigger.isConnected)) expandedChip.close();
     if (active) {
@@ -1306,6 +1359,14 @@
       const scheme = pageScheme();
       if (board.open) board.render(scheme);
       let rules = `
+        .xops-view-total { display:inline-flex;align-items:center;align-self:center;gap:4px;flex:1 0 auto;
+          margin-inline:3px 8px;white-space:nowrap;font:400 13px/1.3 system-ui,sans-serif;
+          color:${scheme === "light" ? "#536471" : "#8b98a5"};cursor:pointer;
+          background:transparent;border:0;padding:0;min-height:22px }
+        .xops-view-total:is(:hover,:focus-visible) { color:#1d9bf0 }
+        .xops-view-total:focus-visible { outline:2px solid currentColor;outline-offset:2px;border-radius:4px }
+        .xops-view-total > svg { width:17px;height:17px;flex:none }
+        @media(max-width:520px) { .xops-view-total { flex-grow:0;gap:2px;margin-inline:2px;font-size:12px } }
         .xops-feed-info { display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 0;color-scheme:${scheme};
           font:550 12px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums;overflow-wrap:anywhere }
         article > .xops-feed-info { padding-block:7px }
@@ -1427,7 +1488,7 @@
     }
     if (lens && changes[lens.LISTS]) localLists=changes[lens.LISTS].newValue||[];
     if (changes.xOpsFeed) {
-      feed = changes.xOpsFeed.newValue || {};
+      feed = {badges:true, relations:true, ...changes.xOpsFeed.newValue};
       if (!feed.enabled) board.toggle(false);
     }
     if (changes.xOpsRelations) relations = changes.xOpsRelations.newValue || {};
@@ -1441,7 +1502,7 @@
       prefs=lens.prefs(settings[lens.PREFS]);
       localLists=settings[lens.LISTS]||[];
     }
-    feed = settings.xOpsFeed || {};
+    feed = {badges:true, relations:true, ...settings.xOpsFeed};
     relations = settings.xOpsRelations || {};
     setLimits(settings[limitsKey],settings[floorKey]);
     velocityIcons = readIcons(settings[iconKey]);
