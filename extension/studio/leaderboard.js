@@ -17,6 +17,11 @@ const XOpsLeaderboard = (() => {
     width:346, height:462, left:null, top:94, corner:"tr"
   };
   const format = new Intl.NumberFormat("zh-CN", { maximumFractionDigits:1 });
+  // One timestamp per second keeps the popup and the timeline on the same sample.
+  const sampleTime = () => Math.floor(Date.now() / 1000) * 1000;
+  const rateAt = (views, published, now) => Number.isFinite(views) && published <= now
+    ? views / Math.max(1 / 60, (now - published) / 3600000) : null;
+  const rateText = value => format.format(value);
   const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
   const number = (n, fallback, min = 0, max = 1e9) =>
     Number.isFinite(n) ? clamp(Math.round(n),min,max) : fallback;
@@ -318,7 +323,7 @@ const XOpsLeaderboard = (() => {
 
   function create(schedule, findPost, canRead, boardRate) {
     let cfg = normalize(), open = false, minimized = false, editing = false, host, shadow;
-    let savedY, selected, timer, columnDraft, write = Promise.resolve(), scope = "scopeHome";
+    let savedY, selected, columnDraft, write = Promise.resolve(), scope = "scopeHome";
     let motion, hovered, linkFrame, subscriptions, lastRead = 0, noticeUntil = 0;
     const entries = new Map();
     const setText = (node, value) => {
@@ -395,13 +400,11 @@ const XOpsLeaderboard = (() => {
             if (document.hidden) clearLink();
             else schedule();
           }, options);
-          timer = setInterval(tick,1000);
         }
         open = true;
         minimized = view === "minimized";
         if (host) place();
       } else {
-        clearInterval(timer);
         subscriptions?.abort();
         entries.clear();
         resetPosition();
@@ -830,7 +833,7 @@ const XOpsLeaderboard = (() => {
             field.hidden = !appearance;
             if (appearance && field.firstElementChild?.dataset.xopsIcon !== appearance.icon)
               field.replaceChildren(XOpsIcons.make(appearance.icon));
-          } else setText(field,appearance ? format.format(row.velocity)+"/h" : "总 " + format.format(row.views));
+          } else setText(field,appearance ? rateText(row.velocity)+"/h" : "总 " + format.format(row.views));
           continue;
         }
         const value = row[name];
@@ -847,18 +850,15 @@ const XOpsLeaderboard = (() => {
         }
       }
     }
-    function tick() {
-      if (!open || !shadow || document.hidden || minimized || editing) return;
-      if (!canRead() || !host.isConnected) { schedule(); return; }
-      const now = Date.now();
+    function tick(samples) {
+      if (!open || !shadow) return;
+      if (!host.isConnected) { schedule(); return; }
       for (const row of loaded.values()) {
-        const hours = (now-row.age)/3600000;
         const wasHot = hotActive() && qualifies(cfg,row.long,row.velocity,row.views);
-        row.velocity = row.views != null && hours >= 0 ? row.views/Math.max(1/60,hours) : null;
+        row.velocity = samples.get(row.url)?.velocity ?? null;
         if (wasHot && !qualifies(cfg,row.long,row.velocity,row.views)) schedule();
       }
-      refreshList();
-      if (now-lastRead >= 5000) schedule();
+      if (!minimized && !editing) refreshList();
     }
     function render(scheme) {
       if (!host?.isConnected) { clearLink(); entries.clear(); build(); }
@@ -920,7 +920,7 @@ const XOpsLeaderboard = (() => {
       queueLink();
     }
     return { key, get open() { return open; }, load:setConfig, toggle, restoreView, syncView, filter, hotReason, protectedAuthor,
-      start, add, render, resetPosition, badgeCSS, locate };
+      start, add, tick, render, resetPosition, badgeCSS, locate };
   }
-  return {create, key, normalize, metrics, labels, scopes, columnEditor, renderAuthor};
+  return {create, key, normalize, metrics, labels, scopes, columnEditor, renderAuthor, sampleTime, rateAt, rateText};
 })();

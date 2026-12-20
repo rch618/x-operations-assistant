@@ -68,6 +68,9 @@
   }
   const badges = new Map();
   const viewTotals = new Map();
+  const samples = new Map();
+  const {sampleTime,rateAt,rateText} = XOpsLeaderboard;
+  let clock = 0, lastScan = 0;
   const style = document.createElement("style");
   let feed = {};
   let relations = {};
@@ -791,6 +794,7 @@
   function addSpeed(row, article, post, rate, tier) {
     const speed = chip("", "tier-" + tierName(tier), "button");
     const update = (next,level) => {
+      row.liveTier = level;
       if (level !== tier) {
         speed.classList.replace("xops-tier-"+tierName(tier),"xops-tier-"+tierName(level));
         speed.firstChild.replaceWith(XOpsIcons.velocity(level,"xops-glyph",velocityIcons));
@@ -800,9 +804,9 @@
         speed.dataset.xopsSpeed=tierName(level);
         tint(speed,level);
       }
-      const label = compactCount(next < 100 ? next : Math.round(next)) + (feed.compactSpeed===false ? " 浏览/时" : "/h");
+      const label = rateText(next) + (feed.compactSpeed===false ? " 浏览/时" : "/h");
       if (speed.lastChild.data !== label) speed.lastChild.data = label;
-      const aria = format.format(next) + " 浏览/时";
+      const aria = rateText(next) + " 浏览/时";
       if (speed.getAttribute("aria-label") !== aria) speed.setAttribute("aria-label",aria);
     };
     update(rate,tier);
@@ -833,6 +837,7 @@
         "本帖互动率 "+rate+" ·（喜欢 + 转帖 + 回复）÷ 浏览";
       detail.append(note);
     };
+    row.updateSpeed=update;
     row.updateCounters=(next,level)=>{
       update(next,level);
       if (!detail.hidden) {paint(); expandedChip?.position();}
@@ -1205,15 +1210,19 @@
     return row;
   }
 
-  function decorate(article, post, keywords) {
+  function decorate(article, post, keywords, now) {
     if (!post) return removeBadge(article);
     const relation = relations[post.author.toLowerCase()] || {};
     const protectedPost = post.own || relation.starred || relation.youFollow || ["mutual", "following"].includes(relation.label) ||
       (board.open && board.protectedAuthor(post.author)) ||
       article.querySelector('[data-testid$="-unfollow"]');
     const content = post.text.toLowerCase();
-    const hours = (Date.now() - Date.parse(post.postedAt)) / 3600000;
-    const velocity = post.views != null && hours >= 0 ? post.views / Math.max(1 / 60, hours) : null;
+    const published = Date.parse(post.postedAt);
+    if (!samples.has(post.url)) {
+      samples.set(post.url, {views:post.views, published, author:post.author,
+        velocity:rateAt(post.views,published,now)});
+    }
+    const {velocity} = samples.get(post.url);
     const match = feed.fold && keywords.find(word => content.includes(word.toLowerCase()));
     const advanced = advancedReply(article, post, relation, protectedPost);
     const hotReason = board.open && board.hotReason(article, post, velocity);
@@ -1312,6 +1321,44 @@
     if (restoreFocus) badge.querySelector(".xops-toggle")?.focus({ preventScroll: true });
   }
 
+  // Update only the numbers between page scans. Never request data from X.
+  function armClock() {
+    if (!clock && !document.hidden && feed.enabled && samples.size && (board.open || feed.badges || feed.viewCounts !== false)) {
+      clock = setTimeout(tick, 1000 - Date.now() % 1000);
+    }
+  }
+  function tick() {
+    clock = 0;
+    if (document.hidden || !feed.enabled || !samples.size) return;
+    if (!chrome.runtime?.id) { observer.disconnect(); return; }
+    if (currentPath !== location.pathname || !canReadBoard()) { schedule(); return; }
+    if (feedOverlay()) { armClock(); return; }
+    const now = sampleTime();
+    observer.disconnect();
+    try {
+      for (const sample of samples.values()) {
+        const next = rateAt(sample.views,sample.published,now);
+        if (next != null && sample.velocity == null) schedule();
+        sample.velocity = next;
+      }
+      for (const [article,badge] of badges) {
+        if (!badge.updateSpeed || !badge.isConnected || !article.contains(badge)) continue;
+        const sample = samples.get(badge.dataset.post);
+        if (sample?.velocity == null) continue;
+        const tier = tierOf(sample.velocity);
+        if (badge.liveTier !== tier) {
+          updateOrbit(article,badge,sample,tier);
+        }
+        badge.updateSpeed(sample.velocity,tier);
+      }
+      if (board.open) board.tick(samples);
+      // Some X counters update in the page model without a DOM mutation.
+      if (now - lastScan >= 5000) schedule();
+    } finally {
+      observeFeed();
+      armClock();
+    }
+  }
   function refresh() {
     scheduled = 0;
     if (currentPath && feedOverlay()) {
@@ -1320,6 +1367,8 @@
     }
     observer.disconnect();
     clearTimeout(expiry);
+    lastScan = sampleTime();
+    samples.clear();
     texts.clear();
     filtered.clear();
     const useRules = feed.fold || feed.links || feed.repeated || feed.emoji || feed.bait || replyFilter.prefs.enabled;
@@ -1345,7 +1394,7 @@
       for (const article of document.querySelectorAll(tweetSelector)) {
         visible.add(article);
         const post = readPost(article, account, board.open);
-        decorate(article, post, keywords);
+        decorate(article, post, keywords, lastScan);
         updateViewTotal(article, post);
         if (visible.size === 100) break;
       }
@@ -1456,6 +1505,10 @@
       style.remove();
       expanded.clear();
     }
+    observeFeed();
+    armClock();
+  }
+  function observeFeed() {
     if (feed.enabled) {
       observer.observe(document.documentElement, { attributeFilter: ["style", "class"] });
       observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: ["href","title","aria-label","datetime","aria-hidden","inert"] });
@@ -1467,6 +1520,12 @@
   }
 
   const observer = new MutationObserver(schedule);
+  document.addEventListener("visibilitychange",()=>{
+    clearTimeout(clock);
+    clock = 0;
+    if (!document.hidden && feed.enabled) schedule();
+  });
+  window.addEventListener("pageshow",event=>{ if (event.persisted && feed.enabled) schedule(); });
   window.navigation?.addEventListener("navigatesuccess",()=>{if(feed.enabled) schedule();});
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;

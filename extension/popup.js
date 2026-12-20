@@ -151,7 +151,7 @@
     XOpsLeaderboard.renderAuthor(author,post,authorMode);
     row.append(item("span", String(index + 1).padStart(2, "0"), "muted"),author);
     if (rate != null) {
-      const speed = item("span", format(rate) + "/h", "speed");
+      const speed = item("span", XOpsLeaderboard.rateText(rate) + "/h", "speed");
       speed.prepend(icon);
       speed.style.color = color;
       row.append(speed);
@@ -174,7 +174,7 @@
     refreshing = false;
     $("read").disabled = false;
     if (route !== "top") return;
-    if (!document.hidden) refreshTimer = setTimeout(refresh,3000);
+    if (!document.hidden) refreshTimer = setTimeout(refresh,1000 - Date.now() % 1000);
     if (!page?.url || page.account?.toLowerCase() !== "__XOPS_ACCOUNT__") {
       $("total").textContent = t("页面热榜", "Top posts");
       list.textContent = page && page.account?.toLowerCase() !== "__XOPS_ACCOUNT__"
@@ -182,10 +182,9 @@
         : t("请在 X 时间线或帖子页打开。刚安装时，请先刷新 X 页面。", "Open on a timeline or post. Refresh X once after installation.");
       return;
     }
-    const now = Date.now();
+    const now = XOpsLeaderboard.sampleTime();
     const ranked = page.posts.filter(p => /^https:\/\/x\.com\/\w{1,15}\/status\/\d+$/.test(p.url)).map(post => {
-      const hours = (now - Date.parse(post.postedAt)) / 3600000;
-      const rate = post.views != null && hours >= 0 ? post.views / Math.max(1/60,hours) : null;
+      const rate = XOpsLeaderboard.rateAt(post.views,Date.parse(post.postedAt),now);
       return {post, rate};
     }).sort((a,b) => (b.rate ?? -1) - (a.rate ?? -1));
     $("total").textContent = t("已加载 " + ranked.length + " 条", ranked.length + " loaded posts");
