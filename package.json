@@ -1,12 +1,12 @@
 {
   "name": "x-operations-assistant",
-  "version": "3.1.4",
+  "version": "3.2.0",
   "description": "Local-first Chromium extension and Markdown handoff CLI",
   "license": "MIT",
   "private": true,
   "engines": { "node": ">=22" },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/portable.test.mjs"
+    "test": "node --test tests/portable.test.mjs tests/velocity.test.mjs"
   }
 }

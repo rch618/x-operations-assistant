@@ -143,7 +143,7 @@
     const icon = rate == null ? null : traffic.icon(rate);
     const color = rate == null ? null : traffic.color(rate);
     const signature = JSON.stringify([index,post.author,post.displayName,authorMode,post.text,format(rate),icon?.dataset.xopsIcon,color,
-      post.views,post.likes,post.reposts,post.replies]);
+      post.views,post.likes,post.reposts,post.replies,post.flow]);
     if (button.signature === signature) return;
     button.signature = signature;
     const row = item("span", "", "row");
@@ -153,12 +153,13 @@
     if (rate != null) {
       const speed = item("span", XOpsLeaderboard.rateText(rate) + "/h", "speed");
       speed.prepend(icon);
-      speed.style.color = color;
+      speed.style.color = post.flow?.stale ? "#8899a6" : color;
       row.append(speed);
     }
     const stats = [[t("浏览","Views"),post.views], [t("赞","Likes"),post.likes], [t("转帖","Reposts"),post.reposts], [t("回复","Replies"),post.replies]];
     button.replaceChildren(row, item("span", post.text || t("媒体帖","Media post"), "excerpt"),
       item("span", stats.map(([key,value]) => key + " " + format(value)).join("  ·  "), "muted"));
+    if (post.flow) button.append(item("span",XOpsLeaderboard.describe(post.flow,en).line,"muted"));
   }
   async function refresh(manual = false) {
     clearTimeout(refreshTimer);
@@ -182,9 +183,8 @@
         : t("请在 X 时间线或帖子页打开。刚安装时，请先刷新 X 页面。", "Open on a timeline or post. Refresh X once after installation.");
       return;
     }
-    const now = XOpsLeaderboard.sampleTime();
     const ranked = page.posts.filter(p => /^https:\/\/x\.com\/\w{1,15}\/status\/\d+$/.test(p.url)).map(post => {
-      const rate = XOpsLeaderboard.rateAt(post.views,Date.parse(post.postedAt),now);
+      const rate = post.flow?.velocity ?? null;
       return {post, rate};
     }).sort((a,b) => (b.rate ?? -1) - (a.rate ?? -1));
     $("total").textContent = t("已加载 " + ranked.length + " 条", ranked.length + " loaded posts");

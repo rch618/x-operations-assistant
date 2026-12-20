@@ -22,6 +22,81 @@ const XOpsLeaderboard = (() => {
   const rateAt = (views, published, now) => Number.isFinite(views) && published <= now
     ? views / Math.max(1 / 60, (now - published) / 3600000) : null;
   const rateText = value => format.format(value);
+
+  const minute = 60000;
+  const staleAfter = 3 * minute;
+  const timeFormat = new Intl.DateTimeFormat("en-GB", {hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+
+  // Keep only numeric observations in this tab. Reading an unchanged count is
+  // not evidence of a fresh server sample, even after a React remount.
+  function createHistory() {
+    const records = new Map();
+    const retention = 30 * minute;
+    function prune(now) {
+      for (const [id,record] of records) {
+        if (now < record.at || now - record.seen > retention) records.delete(id);
+        else while (record.points.length && now - record.points[0].at > retention) record.points.shift();
+      }
+    }
+    function interval(points, end, minutes) {
+      const target = end.at - minutes * minute;
+      const start = points.findLast(p=>p.at <= target);
+      // Do not turn a late batch into a spike or invent an interpolated count.
+      if (!start || target - start.at > minute) return null;
+      return {start, rate:(end.views-start.views)*3600000/(end.at-start.at)};
+    }
+    function observe(id,views,published,now) {
+      if (!Number.isSafeInteger(views) || views < 0 || !Number.isFinite(published) || now < published) return null;
+      let record = records.get(id);
+      records.delete(id);
+      if (!record || record.published !== published || now < record.at || now-record.seen > retention || views < record.views) {
+        record = {published,points:[]};
+      }
+      records.set(id,record);
+      if (records.size > 100) records.delete(records.keys().next().value);
+      record.seen = now;
+      if (views !== record.views) {
+        const points = record.points;
+        while (points.length && now-points[0].at > retention) points.shift();
+        const point = {at:now,views};
+        if (points.at(-1)?.at === now) points.pop();
+        const changed = points.length > 0;
+        const recent = interval(points,point,5);
+        const prior = recent && interval(points,recent.start,5);
+        const longer = interval(points,point,15);
+        let trend = "";
+        if (prior) {
+          const span = points.filter(p=>p.at >= prior.start.at).concat(point);
+          const continuous = span.every((p,i)=>!i || p.at-span[i-1].at < staleAfter);
+          if (continuous) {
+            const difference = recent.rate-prior.rate;
+            trend = Math.abs(difference) <= prior.rate*0.1 ? "flat" : difference>0 ? "up" : "down";
+          }
+        }
+        // Keep the first observation and the latest sample per ten-second bucket.
+        if (points.length > 1 && Math.floor(points.at(-1).at/10000) === Math.floor(now/10000)) points.pop();
+        points.push(point);
+        record.at = now;
+        record.views = views;
+        record.result = {at:now,changed,velocity:rateAt(views,published,now),
+          five:recent?.rate ?? null,fifteen:longer?.rate ?? null,trend};
+      }
+      return {...record.result,stale:now-record.at >= staleAfter};
+    }
+    return {observe,prune,clear:()=>records.clear(),get size(){return records.size;}};
+  }
+
+  function describe(sample,en=false) {
+    if (!sample) return null;
+    const time = timeFormat.format(sample.at);
+    const stamp = (en ? (sample.changed ? "Updated" : "First seen") : (sample.changed ? "更新" : "初读")) + " " + time;
+    const text = value=>sample.stale || value == null ? "—" : rateText(value)+"/h";
+    const five = text(sample.five), fifteen = text(sample.fifteen);
+    const trend = sample.stale ? (en?"Stale":"待更新") :
+      ({up:en?"↑ Faster":"↑ 加速",down:en?"↓ Slower":"↓ 放缓",flat:en?"→ Steady":"→ 平稳"})[sample.trend] || (en?"Sampling":"采样中");
+    const line = [stamp, (en?"5m ":"5分 ")+five, (en?"15m ":"15分 ")+fifteen, trend].join("  ·  ");
+    return {stamp,five,fifteen,trend,line};
+  }
   const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
   const number = (n, fallback, min = 0, max = 1e9) =>
     Number.isFinite(n) ? clamp(Math.round(n),min,max) : fallback;
@@ -84,7 +159,7 @@ const XOpsLeaderboard = (() => {
     return (Number.isFinite(rate) && rate >= minimum) || (total > 0 && Number.isFinite(views) && views >= total);
   }
 
-  function describe(cfg, long) {
+  function describeCriteria(cfg, long) {
     const minimum = long ? cfg.longThreshold : cfg.threshold;
     const total = long ? cfg.longAbsolute : cfg.absolute;
     return "≥ " + format.format(minimum) + "/h" + (total ? " 或 ≥ " + format.format(total) + " 浏览" : "");
@@ -235,6 +310,13 @@ const XOpsLeaderboard = (() => {
     .excerpt { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
       overflow-wrap:anywhere; flex-basis:100%; font-size:12px }
     .metrics { font-size:11px; color:var(--dim); margin-right:3px }
+    .sample { flex-basis:100%;display:flex;align-items:center;flex-wrap:wrap;gap:2px 9px;
+      color:var(--dim);font-size:10.5px;font-variant-numeric:tabular-nums }
+    .sample span {white-space:nowrap}
+    .sample span:last-child {margin-left:auto}
+    .sample[data-trend=up] span:last-child {color:var(--green)}
+    .sample[data-trend=down] span:last-child {color:var(--hint)}
+    .entry[data-stale] .rate {color:var(--dim)!important;background:color-mix(in srgb,var(--dim) 12%,transparent)}
     footer { display:flex; padding:8px 25px 8px 13px; color:var(--dim); border-top:1px solid var(--border); font-size:11px }
     #size { position:absolute; right:3px; bottom:3px; padding:3px; cursor:nwse-resize; touch-action:none;
       width:22px; height:22px; color:var(--dim) }
@@ -800,6 +882,7 @@ const XOpsLeaderboard = (() => {
         button.columnOrder = order;
         button.replaceChildren();
         const fields = button.fields = {};
+        button.sample = null;
         let badge;
         for (const name of cfg.columns) {
           if (name === "icon" || name === "velocity") {
@@ -813,12 +896,26 @@ const XOpsLeaderboard = (() => {
         }
       }
       const fields = button.fields;
+      const info = describe(row.flow);
+      button.toggleAttribute("data-stale",!!row.flow?.stale);
+      if (fields.velocity && info) {
+        if (!button.sample) {
+          button.sample = make("span","","sample");
+          for (let i=0;i<4;i++) button.sample.append(make("span",""));
+          button.append(button.sample);
+        }
+        button.sample.dataset.trend = row.flow.stale ? "" : row.flow.trend;
+        [info.stamp,"5分 "+info.five,"15分 "+info.fifteen,info.trend].forEach((text,i)=>setText(button.sample.children[i],text));
+      } else if (button.sample) {
+        button.sample.remove();
+        button.sample = null;
+      }
       const appearance=boardRate(row.velocity,host.dataset.theme);
       const viaTotal = hotActive() && !(row.velocity >= (row.long ? cfg.longThreshold : cfg.threshold)) &&
         qualifies(cfg,row.long,row.velocity,row.views);
       const label = (row.displayName ? row.displayName+" " : "")+"@" + row.author + (viaTotal ? " · 累计浏览达标" : "");
       if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
-      button.title = label + " · 悬停查看连线，点击滑动到原帖";
+      button.title = label + (fields.velocity && info ? "\n"+info.line : "") + "\n悬停查看连线，点击滑动到原帖";
       for (const name of cfg.columns) {
         const field = fields[name];
         if (name === "rank") { setText(field,String(index+1).padStart(2,"0")); continue; }
@@ -850,15 +947,10 @@ const XOpsLeaderboard = (() => {
         }
       }
     }
-    function tick(samples) {
+    function tick() {
       if (!open || !shadow) return;
       if (!host.isConnected) { schedule(); return; }
-      for (const row of loaded.values()) {
-        const wasHot = hotActive() && qualifies(cfg,row.long,row.velocity,row.views);
-        row.velocity = samples.get(row.url)?.velocity ?? null;
-        if (wasHot && !qualifies(cfg,row.long,row.velocity,row.views)) schedule();
-      }
-      if (!minimized && !editing) refreshList();
+      if (!minimized && !editing) setText(el("live"),new Date().toTimeString().slice(0,8));
     }
     function render(scheme) {
       if (!host?.isConnected) { clearLink(); entries.clear(); build(); }
@@ -876,7 +968,7 @@ const XOpsLeaderboard = (() => {
     function showHotState() {
       const hot = hotActive();
       const same = cfg.threshold === cfg.longThreshold && cfg.absolute === cfg.longAbsolute;
-      const criteria = (same ? "全部 " : "短帖 ") + describe(cfg,false) + (same ? "" : " · 文章 " + describe(cfg,true));
+      const criteria = (same ? "全部 " : "短帖 ") + describeCriteria(cfg,false) + (same ? "" : " · 文章 " + describeCriteria(cfg,true));
       const button = el("hot");
       button.setAttribute("aria-pressed",String(hot));
       setText(button,"仅看热帖 · " + (hot ? "开" : "关"));
@@ -922,5 +1014,6 @@ const XOpsLeaderboard = (() => {
     return { key, get open() { return open; }, load:setConfig, toggle, restoreView, syncView, filter, hotReason, protectedAuthor,
       start, add, tick, render, resetPosition, badgeCSS, locate };
   }
-  return {create, key, normalize, metrics, labels, scopes, columnEditor, renderAuthor, sampleTime, rateAt, rateText};
+  return {create, key, normalize, metrics, labels, scopes, columnEditor, renderAuthor, sampleTime, rateAt, rateText,
+    createHistory,describe,staleAfter};
 })();

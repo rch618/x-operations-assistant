@@ -69,7 +69,11 @@
   const badges = new Map();
   const viewTotals = new Map();
   const samples = new Map();
-  const {sampleTime,rateAt,rateText} = XOpsLeaderboard;
+  const {sampleTime,rateText,describe,staleAfter} = XOpsLeaderboard;
+  const historyByPost = XOpsLeaderboard.createHistory();
+  function observeFlow(post, now) {
+    return historyByPost.observe(post.url.split("/").pop(),post.views,Date.parse(post.postedAt),now);
+  }
   let clock = 0, lastScan = 0;
   const style = document.createElement("style");
   let feed = {};
@@ -459,7 +463,8 @@
       if (hidden(article)) continue;
       const post = readPost(article, account);
       if (!post || posts.has(post.url)) continue;
-      if (!listOnly) post.media = readMedia(article);
+      if (listOnly) post.flow = observeFlow(post,sampleTime());
+      else post.media = readMedia(article);
       posts.set(post.url, post);
       if (posts.size === 100) break;
     }
@@ -777,9 +782,11 @@
     if (total.dataset.views !== String(post.views)) {
       total.dataset.views = String(post.views);
       total.lastChild.data = compactCount(post.views);
-      total.title = "累计浏览量 " + format.format(post.views) + " · 打开本页热榜";
-      total.setAttribute("aria-label",total.title);
     }
+    const label = "累计浏览量 " + format.format(post.views) + " · 打开本页热榜";
+    if (total.getAttribute("aria-label") !== label) total.setAttribute("aria-label",label);
+    const title = label + (post.flow ? "\n"+describe(post.flow).line : "");
+    if (total.title !== title) total.title = title;
     if (anchor.nextElementSibling !== total) anchor.after(total);
   }
   const tierOf=rate=>rate<floor ? -1 : limits.filter(bound=>rate>=bound).length;
@@ -794,7 +801,9 @@
   function addSpeed(row, article, post, rate, tier) {
     const speed = chip("", "tier-" + tierName(tier), "button");
     const update = (next,level) => {
-      row.liveTier = level;
+      const flow = samples.get(post.url)?.flow;
+      speed.toggleAttribute("data-stale",!!flow?.stale);
+      if (flow && speed.dataset.sampleAt !== String(flow.at)) speed.dataset.sampleAt = String(flow.at);
       if (level !== tier) {
         speed.classList.replace("xops-tier-"+tierName(tier),"xops-tier-"+tierName(level));
         speed.firstChild.replaceWith(XOpsIcons.velocity(level,"xops-glyph",velocityIcons));
@@ -818,7 +827,9 @@
     let fingerprint;
     const paint = () => {
       const {metrics} = inspectPost(article,post);
-      const key = JSON.stringify(metrics);
+      const flow = samples.get(post.url)?.flow;
+      const info = describe(flow);
+      const key = JSON.stringify([metrics,info?.line]);
       if (fingerprint===key) return;
       fingerprint=key;
       detail.replaceChildren();
@@ -831,13 +842,29 @@
         item.append(XOpsIcons.make(key==="views"?"eye":key==="bookmarks"?"bookmark":key), title, value);
         detail.append(item);
       }
+      if (info) {
+        const strip = document.createElement("div");
+        strip.className = "xops-flow-strip";
+        strip.dataset.trend = flow.stale ? "" : flow.trend;
+        for (const [name,value] of [["近 5 分钟",info.five],["近 15 分钟",info.fifteen],["趋势",info.trend]]) {
+          const field = document.createElement("span");
+          const number = document.createElement("b");
+          number.textContent = value;
+          field.append(name,number);
+          strip.append(field);
+        }
+        const stamp = document.createElement("small");
+        stamp.className = "xops-flow-time";
+        stamp.textContent = info.stamp + (flow.stale ? " · 3 分钟未见新计数，保留上次流速" :
+          flow.trend ? " · 趋势对比相邻两个 5 分钟" : " · — 表示缺少可比较的样本");
+        detail.append(strip,stamp);
+      }
       const note = document.createElement("small");
       const rate = postRate(metrics);
       note.textContent = rate==null ? "流速按发布以来的平均浏览量估算，最短按 1 分钟计算。" :
         "本帖互动率 "+rate+" ·（喜欢 + 转帖 + 回复）÷ 浏览";
       detail.append(note);
     };
-    row.updateSpeed=update;
     row.updateCounters=(next,level)=>{
       update(next,level);
       if (!detail.hidden) {paint(); expandedChip?.position();}
@@ -1217,12 +1244,13 @@
       (board.open && board.protectedAuthor(post.author)) ||
       article.querySelector('[data-testid$="-unfollow"]');
     const content = post.text.toLowerCase();
-    const published = Date.parse(post.postedAt);
     if (!samples.has(post.url)) {
-      samples.set(post.url, {views:post.views, published, author:post.author,
-        velocity:rateAt(post.views,published,now)});
+      samples.set(post.url, {views:post.views,flow:observeFlow(post,now)});
     }
-    const {velocity} = samples.get(post.url);
+    const sample = samples.get(post.url);
+    post.flow = sample.flow;
+    post.views = sample.views;
+    const velocity = post.flow?.velocity ?? null;
     const match = feed.fold && keywords.find(word => content.includes(word.toLowerCase()));
     const advanced = advancedReply(article, post, relation, protectedPost);
     const hotReason = board.open && board.hotReason(article, post, velocity);
@@ -1321,7 +1349,7 @@
     if (restoreFocus) badge.querySelector(".xops-toggle")?.focus({ preventScroll: true });
   }
 
-  // Update only the numbers between page scans. Never request data from X.
+  // The clock only ages observations. Re-reading the page never requests data from X.
   function armClock() {
     if (!clock && !document.hidden && feed.enabled && samples.size && (board.open || feed.badges || feed.viewCounts !== false)) {
       clock = setTimeout(tick, 1000 - Date.now() % 1000);
@@ -1334,30 +1362,10 @@
     if (currentPath !== location.pathname || !canReadBoard()) { schedule(); return; }
     if (feedOverlay()) { armClock(); return; }
     const now = sampleTime();
-    observer.disconnect();
-    try {
-      for (const sample of samples.values()) {
-        const next = rateAt(sample.views,sample.published,now);
-        if (next != null && sample.velocity == null) schedule();
-        sample.velocity = next;
-      }
-      for (const [article,badge] of badges) {
-        if (!badge.updateSpeed || !badge.isConnected || !article.contains(badge)) continue;
-        const sample = samples.get(badge.dataset.post);
-        if (sample?.velocity == null) continue;
-        const tier = tierOf(sample.velocity);
-        if (badge.liveTier !== tier) {
-          updateOrbit(article,badge,sample,tier);
-        }
-        badge.updateSpeed(sample.velocity,tier);
-      }
-      if (board.open) board.tick(samples);
-      // Some X counters update in the page model without a DOM mutation.
-      if (now - lastScan >= 5000) schedule();
-    } finally {
-      observeFeed();
-      armClock();
-    }
+    const stale = [...samples.values()].some(({flow})=>flow && !flow.stale && now-flow.at>=staleAfter);
+    if (now - lastScan >= 5000 || stale) schedule();
+    if (board.open) board.tick();
+    armClock();
   }
   function refresh() {
     scheduled = 0;
@@ -1369,6 +1377,7 @@
     clearTimeout(expiry);
     lastScan = sampleTime();
     samples.clear();
+    historyByPost.prune(lastScan);
     texts.clear();
     filtered.clear();
     const useRules = feed.fold || feed.links || feed.repeated || feed.emoji || feed.bait || replyFilter.prefs.enabled;
@@ -1380,6 +1389,7 @@
     const account = feed.enabled && onPublicPage() ? accountName() : "";
     const active = account.toLowerCase() === "__XOPS_ACCOUNT__";
     board.syncView(active);
+    if (!active) historyByPost.clear();
     const visible = new Set();
     let cells=[];
     if (active && lens && feed.relations) {
@@ -1467,6 +1477,14 @@
         .xops-feed-info .xops-breakdown strong { display:block;font-size:14px;color:light-dark(#172334,#eef6ff) }
         .xops-feed-info .xops-breakdown .xops-missing { font-size:12px;font-weight:500;color:inherit }
         .xops-feed-info .xops-breakdown small { grid-column:1/-1;font-size:11px;font-weight:400 }
+        .xops-feed-info [data-xops-speed][data-stale] { color:light-dark(#586779,#a6afbc)!important;
+          background:light-dark(#e8edf2,#303844)!important;border-color:transparent!important;box-shadow:none!important }
+        .xops-flow-strip {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr .86fr;gap:7px;
+          border-block:1px solid light-dark(#dae3eb,#344961);padding-block:7px;margin-top:2px}
+        .xops-flow-strip b {display:block;font:650 13px/1.5 system-ui;color:light-dark(#192b43,#edf6ff);font-variant-numeric:tabular-nums}
+        .xops-flow-strip[data-trend="up"] span:last-child b {color:light-dark(#007352,#70ffc8)}
+        .xops-flow-strip[data-trend="down"] span:last-child b {color:light-dark(#a04c00,#ffbc77)}
+        .xops-flow-time {font-variant-numeric:tabular-nums;color:light-dark(#3d6281,#97cdfd)}
         article[${marker}] > :not(.xops-feed-info) { display:none!important }
       `;
       if (board.open) rules += board.badgeCSS();
