@@ -298,7 +298,7 @@ const XOpsLeaderboard = (() => {
     #live { display:inline-flex; align-items:center; gap:4px; font-size:10px; font-weight:500; color:var(--dim) }
     #live::before { content:""; width:6px; height:6px; background:var(--green); border-radius:50% }
     #note { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-    #rows { overflow-anchor:none; scrollbar-width:none }
+    #rows { overflow-anchor:none; scrollbar-width:none; contain:layout paint }
     #rows::-webkit-scrollbar { display:none }
     .entry .rank { color:var(--dim); font-size:11px; margin-right:2px }
     .entry strong { color:var(--hint); white-space:nowrap; overflow:hidden; min-width:0; flex:1 1 0%; display:flex; align-items:baseline; gap:5px }
@@ -403,7 +403,7 @@ const XOpsLeaderboard = (() => {
     </section>
   `;
 
-  function create(schedule, findPost, canRead, boardRate) {
+  function create(schedule, findPost, canRead, boardRate, fastScroll = ()=>false) {
     let cfg = normalize(), open = false, minimized = false, editing = false, host, shadow;
     let savedY, selected, columnDraft, write = Promise.resolve(), scope = "scopeHome";
     let motion, hovered, linkFrame, subscriptions, noticeUntil = 0;
@@ -413,6 +413,8 @@ const XOpsLeaderboard = (() => {
       if (node.textContent !== next) node.textContent = next;
     };
     const loaded = new Map(), folded = new Set();
+    const prepared = new WeakMap();
+    let listTimer = 0;
     const el = id => shadow.getElementById(id);
     const frame = selector => shadow.querySelector(selector);
     const make = (tag, text, name) => {
@@ -488,6 +490,8 @@ const XOpsLeaderboard = (() => {
         if (host) place();
       } else {
         subscriptions?.abort();
+        clearTimeout(listTimer);
+        listTimer = 0;
         entries.clear();
         resetPosition();
         loaded.clear();
@@ -534,12 +538,21 @@ const XOpsLeaderboard = (() => {
       if (loaded.has(post.url)) return;
       if (hidden) { folded.add(post.url); return; }
       folded.delete(post.url);
+      // Each newly sampled post is a fresh object. Reuse the derived row only
+      // for the same mounted node and observation, never by handle or URL.
+      const previous = prepared.get(post);
+      if (previous?.article === article && previous.flow === post.flow) {
+        loaded.set(post.url,previous);
+        return;
+      }
       const known = [post.likes,post.replies,post.reposts,post.bookmarks].filter(Number.isFinite);
       const interactions = known.length ? known.reduce((a,b) => a + b, 0) : null;
       const age = Date.parse(post.postedAt);
       const long = isArticle(article);
       const title = long && article.querySelector('[data-testid="twitter-article-title"]')?.textContent?.trim();
-      loaded.set(post.url, {...post, text:post.text || title || "", article, velocity, interactions, age, long});
+      const row = {...post, text:post.text || title || "", article, velocity, interactions, age, long};
+      prepared.set(post,row);
+      loaded.set(post.url,row);
     }
     function badgeCSS() {
       const rule = cfg.badge === "line" ? "background:transparent;border-color:currentColor" :
@@ -650,7 +663,7 @@ const XOpsLeaderboard = (() => {
       queueLink();
     }
     function onPostHover(event) {
-      if (event.pointerType === "touch" || minimized || editing) return;
+      if (event.pointerType === "touch" || minimized || editing || fastScroll()) return;
       const article = event.target.closest?.(':is(article[data-testid="tweet"],[role="article"][data-href*="/status/"] > article[role="none"])');
       if (!article || article === hovered?.source) return;
       for (const [url,row] of loaded) {
@@ -661,13 +674,38 @@ const XOpsLeaderboard = (() => {
       const source = hovered?.source;
       if (source?.matches("article") && source.contains(event.target) && !source.contains(event.relatedTarget)) clearLink();
     }
+    function pauseLink() {
+      if (!hovered) return;
+      cancelAnimationFrame(linkFrame);
+      linkFrame = 0;
+      el("connector").setAttribute("hidden","");
+      entries.get(hovered.url)?.classList.remove("linked");
+    }
     function queueLink() {
-      if (hovered && !linkFrame) linkFrame = requestAnimationFrame(drawLink);
+      if (hovered && !linkFrame && !fastScroll()) linkFrame = requestAnimationFrame(drawLink);
+    }
+    function flushList() {
+      clearTimeout(listTimer);
+      listTimer = 0;
+      if (!open || !host?.isConnected || editing || document.hidden) return;
+      if (!canRead()) return schedule();
+      refreshList();
+    }
+    function settle() {
+      if (listTimer) flushList();
+      if (!hovered && !minimized && !editing) {
+        const article = document.querySelector('article[data-testid="tweet"]:hover,[role="article"][data-href*="/status/"] > article[role="none"]:hover');
+        if (article) onPostHover({target:article});
+      }
+      if (hovered) {
+        entries.get(hovered.url)?.classList.add("linked");
+        queueLink();
+      }
     }
     // Scroll changes geometry only. The feed observer owns data updates.
     function drawLink() {
       linkFrame = 0;
-      if (!hovered) return;
+      if (!hovered || fastScroll()) return;
       const {url,source} = hovered;
       const button = entries.get(url);
       const article = findPost(url,loaded.get(url)?.article);
@@ -953,7 +991,19 @@ const XOpsLeaderboard = (() => {
       if (!host.isConnected) { schedule(); return; }
       if (!minimized && !editing) setText(el("live"),new Date().toTimeString().slice(0,8));
     }
-    function render(scheme) {
+    function render(scheme,incremental = false) {
+      // Keep the underlying rows current for filtering and clicks. Coalesce
+      // visual sorting while the feed is moving, and flush at scroll end.
+      if (incremental && host?.isConnected && !(host.parentNode===document.body && document.getElementById("layers"))) {
+        if (editing) return;
+        if (fastScroll()) {
+          if (!listTimer) listTimer = setTimeout(flushList,160);
+        } else if (listTimer) flushList();
+        else refreshList();
+        return;
+      }
+      clearTimeout(listTimer);
+      listTimer = 0;
       if (!host?.isConnected) { clearLink(); entries.clear(); build(); }
       else if (host.parentNode===document.body && document.getElementById("layers")) mountBoard();
       const mode = cfg.theme === "auto" ? scheme === "inherit" ? matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" : scheme : cfg.theme;
@@ -1015,7 +1065,7 @@ const XOpsLeaderboard = (() => {
       queueLink();
     }
     return { key, get open() { return open; }, load:setConfig, toggle, restoreView, syncView, filter, hotReason, protectedAuthor,
-      start, add, tick, render, resetPosition, badgeCSS, locate };
+      start, add, tick, render, pauseLink, settle, resetPosition, badgeCSS, locate };
   }
   return {create, key, normalize, metrics, labels, scopes, columnEditor, renderAuthor, sampleTime, rateAt, rateText,
     createHistory,describe,staleAfter};

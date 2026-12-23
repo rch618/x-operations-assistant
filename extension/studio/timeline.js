@@ -82,7 +82,33 @@
   let rendered = new Map(), dirty = new WeakSet();
   let expiry = 0;
   let currentPath = "";
-  const board = XOpsLeaderboard.create(schedule, findBoardPost, canReadBoard, boardRate);
+  // Only the document scroll counts. Scrolling a panel should never pause the feed.
+  let lastScroll = -Infinity, lastY = window.scrollY, fastUntil = 0, settleTimer = 0;
+  const fastScroll = () => performance.now() < fastUntil;
+  function settle() {
+    const remaining = fastUntil - performance.now();
+    if (remaining > 0) { settleTimer = setTimeout(settle,Math.ceil(remaining)); return; }
+    settleTimer = 0;
+    if (!feed.enabled || document.hidden || !chrome.runtime?.id) return;
+    if (board.open) board.settle();
+    if (samples.size && sampleTime() - lastFullScan >= 5000) schedule();
+  }
+  window.addEventListener("scroll",()=>{
+    if (!feed.enabled || document.hidden || !chrome.runtime?.id) return;
+    const now = performance.now(), y = window.scrollY;
+    const distance = Math.abs(y-lastY), elapsed = now-lastScroll;
+    lastScroll = now;
+    lastY = y;
+    if (!distance) return;
+    if (distance >= 160 || elapsed < 180 && distance > Math.max(16,elapsed*1.35)) {
+      fastUntil = now + 155;
+      if (!settleTimer) {
+        if (board.open) board.pauseLink();
+        settleTimer = setTimeout(settle,160);
+      }
+    }
+  },{passive:true});
+  const board = XOpsLeaderboard.create(schedule, findBoardPost, canReadBoard, boardRate, fastScroll);
   const lens = window.XPeople?.lens;
   let prefs = lens?.prefs(), localLists = [];
   const profileRows = new Map();
@@ -95,12 +121,16 @@
 
   // Preserve the virtualizer's cell heights throughout native overlays. X can
   // change the route, hide the feed and mount the dialog in separate frames.
+  const column=':is(main,[role="main"],[data-testid="primaryColumn"])';
+  let behind;
   function feedOverlay() {
     if (!feed.enabled || XOpsAccount.current()!=="__XOPS_ACCOUNT__") return false;
     const composing=/^\/compose\/(post|tweet)\/?$/.test(location.pathname);
     if (!composing && !onPublicPage()) return false;
-    const column=':is(main,[role="main"],[data-testid="primaryColumn"])';
-    const behind=document.querySelector(column+' '+tweetSelector+':not([role="dialog"] *,[aria-modal="true"] *)');
+    if (!behind?.isConnected || !behind.matches(tweetSelector) || !behind.closest(column) ||
+        behind.closest('[role="dialog"],[aria-modal="true"]')) {
+      behind=document.querySelector(column+' '+tweetSelector+':not([role="dialog"] *,[aria-modal="true"] *)');
+    }
     if (!behind) return false;
     if (/^\/(?:\w{1,15}|i\/web)\/status\/\d+\/photo\/[1-9]\d*\/?$/i.test(location.pathname)) return true;
     // On close the URL can already be back on the timeline while it is still hidden.
@@ -594,6 +624,7 @@
   function removeBadge(article) {
     const badge = badges.get(article);
     if (!badge) return;
+    badge.inlineHost?.removeAttribute("data-xops-byline");
     badge.speedRow?.remove();
     badge.remove();
     article.removeAttribute(marker);
@@ -759,9 +790,39 @@
   const scaled = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:2});
   const compactCount = n => n >= 1e8 ? scaled.format(n/1e8)+"亿" :
     n >= 1e4 ? scaled.format(n/1e4)+"万" : format.format(n);
+  // Mark only the real action group. Avoid broad :has() sibling rules on
+  // every button and link in a complex timeline, including quoted posts.
+  const bookmarkControl = '[data-testid="bookmark"],[data-testid="removeBookmark"],[data-testid="unbookmark"]';
+  const bookmarkIcon = 'button[aria-label="书签"],button[aria-label="Bookmark" i],button[aria-label="Lesezeichen" i],button[aria-label="移除书签"],button[aria-label="Remove Bookmark" i]';
+  function markActionBar(group) {
+    if (!group?.matches('[role="group"]')) return;
+    const active = !!group.querySelector(':scope > :is(.xops-view-total,.xops-read-entry,.xops-read-count),:scope > div > .xops-read-count');
+    group.toggleAttribute("data-xops-actions",active);
+    let afterViews = false;
+    for (const slot of group.children) {
+      const wrapper = active && slot.tagName === "DIV";
+      const analytics = active && (slot.matches('a[href$="/analytics"]') || wrapper && slot.querySelector('a[href$="/analytics"]'));
+      slot.toggleAttribute("data-xops-flex",!!(wrapper && (analytics || slot.querySelector("button"))));
+      const trailing = active && afterViews && !slot.matches(bookmarkControl+",.xops-read-count") &&
+        !slot.querySelector(bookmarkControl+",.xops-read-count");
+      slot.toggleAttribute("data-xops-trailing",trailing);
+      slot.toggleAttribute("data-xops-share",!!(wrapper && slot.querySelector('[data-engagement-action="share"]')));
+      if (analytics || slot.classList.contains("xops-view-total")) afterViews = true;
+    }
+  }
+  let pendingBars;
+  function queueActionBar(group) {
+    if (pendingBars) pendingBars.add(group);
+    else markActionBar(group);
+  }
+  globalThis.xOpsMarkActionBar = queueActionBar;
   function clearViewTotal(article) {
-    viewTotals.get(article)?.remove();
+    const total = viewTotals.get(article);
+    if (!total) return;
+    const parent = total.parentElement;
+    total.remove();
     viewTotals.delete(article);
+    if (parent?.isConnected) queueActionBar(parent);
   }
   function totalAnchor(article,post) {
     if (feed.viewCounts === false || !Number.isSafeInteger(post?.views)) return;
@@ -811,6 +872,7 @@
     const title = label + (post.flow ? "\n"+describe(post.flow).line : "");
     if (total.title !== title) total.title = title;
     if (anchor.nextElementSibling !== total) anchor.after(total);
+    queueActionBar(total.parentElement);
   }
   const tierOf=rate=>rate<floor ? -1 : limits.filter(bound=>rate>=bound).length;
   const tierName=level=>level<0?"base":String(level);
@@ -1363,6 +1425,8 @@
           badge.speedRow = speedRow;
         }
         speedRow.classList.add("xops-author-badges");
+        badge.inlineHost = inline;
+        inline.setAttribute("data-xops-byline","");
         inline.append(speedRow);
       } else {
         if (!left) badge.classList.add("xops-below");
@@ -1389,7 +1453,7 @@
     if (feedOverlay()) { armClock(); return; }
     const now = sampleTime();
     const stale = [...samples.values()].some(({flow})=>flow && !flow.stale && now-flow.at>=staleAfter);
-    if (now - lastFullScan >= 5000 || stale) schedule();
+    if (stale || now - lastFullScan >= (fastScroll() ? 10000 : 5000)) schedule();
     if (board.open) board.tick();
     armClock();
   }
@@ -1420,7 +1484,7 @@
     const active = account.toLowerCase() === "__XOPS_ACCOUNT__";
     const wasOpen = board.open;
     board.syncView(active);
-    const incremental = reuse && wasOpen === board.open && lastScan - lastFullScan < 5000;
+    const incremental = reuse && wasOpen === board.open && lastScan - lastFullScan < (fastScroll() ? 10000 : 5000);
     if (!incremental) lastFullScan = lastScan;
     if (!active) historyByPost.clear();
     const visible = new Map();
@@ -1430,12 +1494,15 @@
       black = getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)";
     }
     const scheme = lastScheme;
+    // Feed virtualization does not change a profile header or an unrelated
+    // follower row. Their own mutations and settings request a full pass.
+    const updatePeople = !incremental || !active || !feed.relations;
     let cells=[];
-    if (active && lens && feed.relations) {
+    if (active && lens && feed.relations && updatePeople) {
       const listType=location.pathname.match(/^\/\w+\/(verified_followers|followers|following)\/?$/i)?.[1]?.toLowerCase() || "visible";
       cells=visibleProfiles(account,listType);
       rememberProfiles(cells);
-    } else { observed.clear(); attachedFields=new WeakMap(); }
+    } else if (!active || !feed.relations) { observed.clear(); attachedFields=new WeakMap(); }
     if (active && (feed.viewCounts !== false || feed.badges || feed.relations || useRules || board.open)) {
       if (board.open) board.start();
       const keywords = Array.isArray(feed.keywords) ? feed.keywords.slice(0, 80)
@@ -1482,21 +1549,25 @@
       }
       // Share the layout calculated for the post with reading controls.
       // Flushing them after badge insertion would force layout a second time.
-      globalThis.xOpsFlushReading?.();
+      pendingBars = new Set();
+      globalThis.xOpsFlushReading?.(true);
       // Flush once, before X measures the new cells. An animation-frame delay
       // can miss the first paint when X mounts a post inside its own frame.
       for (const write of writes) write();
+      const bars = pendingBars;
+      pendingBars = null;
+      for (const group of bars) markActionBar(group);
     }
     rendered = visible;
     dirty = new WeakSet();
     for (const article of badges.keys()) if (!visible.has(article)) removeBadge(article);
     for (const article of viewTotals.keys()) if (!visible.has(article)) clearViewTotal(article);
-    decoratePeople(cells);
+    if (updatePeople) decoratePeople(cells);
     if (expandedChip && (!active || !expandedChip.trigger.isConnected)) expandedChip.close();
     if (active) {
-      if (board.open) board.render(scheme);
+      if (board.open) board.render(scheme,incremental);
       if (!incremental || !style.isConnected) updateStyles(scheme);
-      for (const [name,row] of profileRows) {
+      if (updatePeople) for (const [name,row] of profileRows) {
         if (row.dataset.xopsPlacement==="beside") alignProfileName(row.list?.name||name,row,row.list?.action);
       }
     } else {
@@ -1509,18 +1580,15 @@
   function updateStyles(scheme) {
       clearTimeout(expiry);
       const width = Number(feed.width);
-      const actions = 'article [role="group"]:has(> .xops-view-total,> .xops-read-entry,> .xops-read-count,> div > .xops-read-count)';
-      const bookmarks = '[data-testid="bookmark"],[data-testid="removeBookmark"],[data-testid="unbookmark"]';
+      const actions = 'article [role="group"][data-xops-actions]';
       const ink = scheme === "light" ? "#536471" : black ? "#71767b" : "#8b98a5";
       let rules = `
         ${actions} {
           --xops-ink:${ink}; --xops-count-font:400 13px/16px TwitterChirp,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
           align-items:center;justify-content:space-between;column-gap:5px;row-gap:2px;flex-wrap:wrap }
-        ${actions} > div:has(button,a[href$="/analytics"]) { flex:0 0 auto;margin-inline:0;align-self:center }
-        /* Keep native handlers and focus targets in place. Move the trailing tools past the bookmark visually. */
-        ${actions} > :is(.xops-view-total,a[href$="/analytics"],div:has(a[href$="/analytics"]))
-          ~ :not(:is(${bookmarks},.xops-read-count,:has(${bookmarks},.xops-read-count))) { order:1 }
-        ${actions} > div:has([data-engagement-action="share"]) > :is(button[aria-label="书签"],button[aria-label="Bookmark" i],button[aria-label="Lesezeichen" i],button[aria-label="移除书签"],button[aria-label="Remove Bookmark" i]) { order:-1 }
+        ${actions} > div[data-xops-flex] { flex:0 0 auto;margin-inline:0;align-self:center }
+        ${actions} > [data-xops-trailing] { order:1 }
+        ${actions} > div[data-xops-share] > :is(${bookmarkIcon}) { order:-1 }
         .xops-view-total { display:inline-flex;align-items:center;align-self:center;gap:4px;flex:none;
           margin:-2px 0;white-space:nowrap;font:var(--xops-count-font);color:var(--xops-ink);cursor:pointer;
           background:transparent;border:0;padding:0;min-height:24px }
@@ -1538,13 +1606,13 @@
           justify-content:flex-start; min-width:0; max-width:100%; box-sizing:border-box; width:100%; padding-block:3px }
         article:not([${marker}]) .xops-feed-info.xops-below[data-post] {justify-content:flex-end}
         .xops-feed-info:not(.xops-below) .xops-chip[class*="xops-tier-"] {order:1; margin-inline-start:auto}
-        article :is(div,[data-testid="User-Name"]):has(> .xops-author-badges) {
+        article :is(div,[data-testid="User-Name"])[data-xops-byline] {
           display:flex; flex-flow:row nowrap; align-items:flex-start; column-gap:6px; flex:1 1 auto; min-width:0 }
-        article div:has(> .xops-author-badges) > [data-anchor-to-hovered-child],
-        article div:has(> .xops-author-badges) > [data-testid="User-Name"],
-        article [data-testid="User-Name"]:has(> .xops-author-badges) > :not(.xops-author-badges) {
+        article div[data-xops-byline] > [data-anchor-to-hovered-child],
+        article div[data-xops-byline] > [data-testid="User-Name"],
+        article [data-testid="User-Name"][data-xops-byline] > :not(.xops-author-badges) {
           min-width:0; flex-shrink:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-        article div:has(> .xops-author-badges) > [data-testid="User-Name"] > div {
+        article div[data-xops-byline] > [data-testid="User-Name"] > div {
           min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
         article:not([${marker}]) .xops-feed-info.xops-author-badges[data-post] {
           flex:0 0 auto; width:max-content; margin-left:auto; padding-block:1px; white-space:nowrap }
@@ -1635,12 +1703,12 @@
     queueScan();
   }
   function queueScan() {
-    if (!scheduled) scheduled = setTimeout(()=>refresh(true),100);
+    if (!scheduled) scheduled = setTimeout(()=>refresh(true),!fullScan && fastScroll() ? 180 : 100);
   }
 
   const ignoredChanges = ".xops-feed-info,.xops-view-total,.xops-read-count,.xops-read-entry,[data-xops-orbit]";
   const contextNodes = profileCells + ',[data-testid="UserName"],[role="dialog"],[aria-modal="true"]';
-  const surroundings = contextNodes + ',[data-testid="UserDescription"],a[href$="/following"],a[href$="/followers"],a[href$="/verified_followers"]';
+  const surroundings = contextNodes + ',[data-testid="UserDescription"],[data-testid="UserProfileHeader_Items"],[data-testid="UserJoinDate"],a[href$="/following"],a[href$="/followers"],a[href$="/verified_followers"]';
   function changed(records) {
     if (!chrome.runtime?.id) { observer.disconnect(); return; }
     if (document.hidden) { fullScan = true; return; }

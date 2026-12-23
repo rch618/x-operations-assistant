@@ -695,10 +695,10 @@
   addEventListener("scroll",closeQuick,true);
 
   let seen = new WeakSet(), dirty = new WeakSet(), fullScan = false, mountPending = false;
-  function sync(partial = false) {
+  function sync(partial = false, overlayChecked = false) {
     clearTimeout(timer);
     timer = 0;
-    if (enabled && (mountPoints.size || counts.size) && globalThis.xOpsFeedOverlay?.()) {
+    if (!overlayChecked && enabled && (mountPoints.size || counts.size) && globalThis.xOpsFeedOverlay?.()) {
       fullScan = true;
       return;
     }
@@ -712,7 +712,7 @@
     if (quick && (!quick.control.matches(bookmarkSelector) || !current(quick))) closeQuick();
     locationKey = path;
     const live = new Set();
-    const withCounts=new Set(), writes=[];
+    const withCounts=new Set(), writes=[], groups=new Set();
     if (active) {
       for (const article of document.querySelectorAll(tweet)) {
         next.add(article);
@@ -724,12 +724,16 @@
         }
         const post=identity(article);
         if (!post) continue;
-        if (options.counts && drawCount(article,post,writes)) withCounts.add(article);
+        if (options.counts && drawCount(article,post,writes)) {
+          withCounts.add(article);
+          groups.add(article.querySelector(bookmarkSelector)?.closest('[role="group"]'));
+        }
         if (!options.markdown && !options.stars && !options.folders && !media(article).some(item=>item.image)) continue;
         // Video controls can be the first labelled group in a post.
         const group = article.querySelector('[data-testid="reply"],[data-testid="like"],[data-testid="unlike"],'+bookmarkSelector)?.closest('[role="group"]')
           || article.querySelector('[role="group"][aria-label]');
         const parent = group && !group.closest('a,button') && group.closest(tweet)===article ? group : article;
+        if (parent===group) groups.add(group);
         if (parent===article) {
           // Never add a separate column beside the avatar while action buttons are loading.
           const layout = getComputedStyle(article);
@@ -751,13 +755,16 @@
     dirty = new WeakSet();
     for (const [article, button] of mountPoints) {
       if (live.has(article)) continue;
+      if (button.isConnected) groups.add(button.parentElement);
       button.remove();
       mountPoints.delete(article);
     }
     for (const [article,badge] of counts) if (!withCounts.has(article)) {
+      if (badge.isConnected) groups.add(badge.closest('[role="group"]'));
       badge.remove();
       counts.delete(article);
     }
+    for (const group of groups) globalThis.xOpsMarkActionBar?.(group);
     if (enabled) observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributeFilter:["href","data-testid","datetime","aria-label","data-xops-collapsed","aria-hidden","inert","aria-expanded","hidden"]});
   }
   function schedule() {
@@ -769,10 +776,10 @@
   }
   // Timeline can flush these reads before inserting its badges. Keep the
   // separate microtask for reading-only mode and standalone installations.
-  function flushMounts() {
+  function flushMounts(overlayChecked = false) {
     if (!mountPending) return;
     mountPending = false;
-    sync(true);
+    sync(true,overlayChecked);
   }
   globalThis.xOpsFlushReading = flushMounts;
   const observer = new MutationObserver(records=>{

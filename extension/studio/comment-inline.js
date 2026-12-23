@@ -696,7 +696,19 @@
   // A home timeline with only the new-post composer has no reply target.
   // Do not resolve it again for every post, video or counter mutation.
   const replySurface='[role="dialog"],[aria-modal="true"],[data-testid="sheetDialog"]';
-  const observer=new MutationObserver(schedule);
+  const observer=new MutationObserver(records=>{
+    if (timer) return;
+    if (active || clips.size || selected || statusId() || /^\/compose\//.test(location.pathname)) return schedule();
+    for (const change of records) {
+      const node=change.target.nodeType===1 ? change.target : change.target.parentElement;
+      if (!node?.isConnected) continue;
+      if (node.closest(replySurface)) return schedule();
+      if (change.type!=="childList") continue;
+      for (const child of change.addedNodes) {
+        if (child.nodeType===1 && (child.matches(replySurface) || child.querySelector(replySurface))) return schedule();
+      }
+    }
+  });
   window.navigation?.addEventListener("navigatesuccess",()=>{if(cfg?.enabled)schedule();});
   XOpsAccount.onChange(()=>{if(cfg?.enabled)schedule();});
   function apply(next) {

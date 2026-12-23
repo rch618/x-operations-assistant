@@ -100,6 +100,36 @@ async function run() {
       return [unrelatedReads,sample.isConnected,sample.textContent!==before,p.querySelector(".xops-view-total").dataset.views];
     });
     assert.deepEqual(watched,[0,true,true,"8900"]);
+    // Mount a row and change counters during fast scrolling, then reverse direction
+    // before the board has flushed. The final state must match the live rows.
+    await page.evaluate(async()=>{
+      for (const y of [0,400,800,1200,800,400,0]) {
+        window.scrollTo(0,y);
+        await new Promise(requestAnimationFrame);
+        if (y===1200) window.addPost(104,12600);
+        const p=document.querySelector("#p104");
+        if (!p) continue;
+        p.__reactFiber$fixture.memoizedProps.tweet.views.count=String(13900-y);
+        p.querySelector('[role="group"]').setAttribute("aria-label",(y+3)+" replies, 3 likes, 4 bookmarks");
+      }
+    });
+    await page.waitForFunction(()=>document.querySelector("#p104 .xops-view-total")?.dataset.views==="13900");
+    const inspect=await context.newCDPSession(page);
+    try {
+      let synced=false;
+      for(let i=0;i<20 && !synced;i++){
+        await page.waitForTimeout(60);
+        const tree=await inspect.send("Accessibility.getFullAXTree");
+        synced=tree.nodes.some(n=>n.name?.value?.includes("本页 3 条"));
+      }
+      assert.ok(synced,"The board did not catch up with the feed");
+    } finally {
+      await inspect.detach();
+    }
+    assert.deepEqual(await page.evaluate(()=>[
+      window.scrollY,...["[data-xops-speed]",".xops-view-total",".xops-read-entry",".xops-read-count","[data-xops-actions]"]
+        .map(selector=>document.querySelectorAll("main "+selector).length)
+    ]),[0,3,3,3,3,3]);
     // A reused element must not inherit a previous post's counters.
     await page.evaluate(()=>{document.querySelector("#p102 time").parentNode.href="/sample/status/103";});
     await page.locator("#p102 .xops-view-total").waitFor({state:"detached"});
@@ -107,7 +137,7 @@ async function run() {
     await page.locator("[data-xops-board],.xops-read-entry,[data-xops-speed]").first().waitFor({state:"detached"});
     assert.deepEqual(errors,[]);
     assert.deepEqual(unexpected,[]);
-    console.log("PASS: first-frame height, scroll isolation, live metrics, recycled posts, account guard");
+    console.log("PASS: first-frame height, scroll isolation, rapid reversals, live metrics, recycled posts, account guard");
   } finally {
     await context?.close();
     await fs.rm(tmp,{recursive:true,force:true});
