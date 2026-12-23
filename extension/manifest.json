@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X 运营助手 · Community",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "本地文章交接、可选的评论写作和阅读辅助工具。使用前请阅读 README 中的 X 平台限制。",
   "permissions": [
     "storage",
@@ -52,6 +52,7 @@
       ],
       "js": [
         "studio/icons.js",
+        "studio/account.js",
         "studio/agent-playback.js",
         "studio/bridge.js",
         "studio/people.js",
@@ -75,6 +76,7 @@
       ],
       "all_frames": true,
       "js": [
+        "studio/account.js",
         "studio/comment-engine.js",
         "studio/grok-web.js"
       ],

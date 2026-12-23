@@ -11,13 +11,10 @@
   const bookmarkSelector = '[data-testid="bookmark"],[data-testid="removeBookmark"],[data-testid="unbookmark"]';
   let options = {};
   let enabled = false, timer = 0, panel, locationKey;
-  function permitted() {
+  function permitted(passive = false) {
     if (!enabled || !/^https:\/\/(?:x|twitter)\.com$/.test(location.origin) ||
       /^\/(?:messages|i\/(?:chat|messages|flow|oauth2|grok)|compose|settings|login|account|drafts)(?:\/|$)/i.test(location.pathname)) return false;
-    const profile = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute("href") || "";
-    const current = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.textContent?.match(/@([a-z0-9_]{1,15})\b/i)?.[1]?.toLowerCase();
-    if (current && current !== "__XOPS_ACCOUNT__") return false;
-    return profile ? /^\/__XOPS_ACCOUNT__\/?$/i.test(profile) : current === "__XOPS_ACCOUNT__";
+    return (passive ? XOpsAccount.current() : XOpsAccount.read()) === "__XOPS_ACCOUNT__";
   }
 
   function visible(node) {
@@ -130,7 +127,13 @@
     finally { article.removeEventListener("xops:public-post",read); }
     return amount;
   }
-  function drawCount(article,post) {
+  const badgeNumber = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
+  function bookmarkText(raw) {
+    const n = Number(raw.replaceAll(",", ""));
+    if (!Number.isSafeInteger(n) || n < 0) return raw;
+    return n >= 1e8 ? badgeNumber.format(n/1e8)+"亿" : n >= 1e4 ? badgeNumber.format(n/1e4)+"万" : badgeNumber.format(n);
+  }
+  function drawCount(article,post,writes) {
     const control=article.querySelector(bookmarkSelector);
     if (!visible(control) || control.closest(tweet)!==article || control.closest('[data-testid="quoteTweet"],[data-testid="tweetText"]') ||
       control.parentElement.closest('a,button,[role="link"],[role="button"]') || /\d/.test(control.innerText) ||
@@ -140,15 +143,17 @@
     let badge=counts.get(article);
     if (!badge) {
       badge=make("span","","xops-read-count");
-      badge.style.cssText="align-self:center;flex:none;margin-inline:2px;color:inherit;font:12px system-ui;font-variant-numeric:tabular-nums;white-space:nowrap";
+      badge.style.cssText="align-self:center;flex:none;margin-inline:4px 0;color:var(--xops-ink,#71767b);font:var(--xops-count-font,400 13px/16px system-ui);white-space:nowrap";
       badge.onclick=event=>{event.preventDefault();event.stopPropagation();};
       counts.set(article,badge);
     }
-    if (badge.textContent!==text) {
-      badge.textContent=text;
+    if (badge.dataset.count!==text) {
+      badge.dataset.count=text;
+      const label=bookmarkText(text);
+      if (badge.textContent!==label) badge.textContent=label;
       badge.title="收藏 "+text;
     }
-    if (control.nextElementSibling!==badge) control.after(badge);
+    if (control.nextElementSibling!==badge) writes.push(()=>control.after(badge));
     return true;
   }
 
@@ -454,14 +459,14 @@
     b.title = "阅读工具";
     b.setAttribute("aria-label","阅读工具");
     b.setAttribute("aria-haspopup","dialog");
-    b.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;border:0;background:transparent;border-radius:50%;width:30px;height:30px;color:#658699;padding:0";
+    b.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;border:0;background:transparent;border-radius:50%;width:28px;height:28px;margin-block:-4px;color:var(--xops-ink,#71767b);padding:0";
     const book = globalThis.XOpsIcons?.make("book");
     if (book) {
-      book.style.cssText = "display:block;width:18px;height:18px;pointer-events:none";
+      book.style.cssText = "display:block;width:20px;height:20px;pointer-events:none";
       b.append(book);
     } else b.textContent="读";
     b.onmouseenter = () => { b.style.background = "#1d9bf023"; b.style.color = "#1d9bf0"; };
-    b.onmouseleave = () => { b.style.background = "transparent"; b.style.color = "#658699"; };
+    b.onmouseleave = () => { b.style.background = "transparent"; b.style.color = "var(--xops-ink,#71767b)"; };
     b.onclick = e => {
       e.preventDefault();
       e.stopPropagation();
@@ -689,24 +694,41 @@
   addEventListener("resize",closeQuick);
   addEventListener("scroll",closeQuick,true);
 
-  function sync() {
+  let seen = new WeakSet(), dirty = new WeakSet(), fullScan = false, mountPending = false;
+  function sync(partial = false) {
+    clearTimeout(timer);
     timer = 0;
-    if (enabled && (mountPoints.size || counts.size) && globalThis.xOpsFeedOverlay?.()) return;
+    if (enabled && (mountPoints.size || counts.size) && globalThis.xOpsFeedOverlay?.()) {
+      fullScan = true;
+      return;
+    }
     observer.disconnect();
-    const active = permitted(), path = location.pathname;
+    const active = permitted(true), path = location.pathname;
+    const reuse = partial && !fullScan && path === locationKey;
+    fullScan = false;
+    const next = new WeakSet();
     if (!active || path !== locationKey) panel?.close();
     syncShare();
     if (quick && (!quick.control.matches(bookmarkSelector) || !current(quick))) closeQuick();
     locationKey = path;
     const live = new Set();
-    const withCounts=new Set();
+    const withCounts=new Set(), writes=[];
     if (active) {
       for (const article of document.querySelectorAll(tweet)) {
+        next.add(article);
+        if (reuse && seen.has(article) && !dirty.has(article)) {
+          if (mountPoints.has(article)) live.add(article);
+          if (counts.has(article)) withCounts.add(article);
+          if (live.size === 100) break;
+          continue;
+        }
         const post=identity(article);
         if (!post) continue;
-        if (options.counts && drawCount(article,post)) withCounts.add(article);
+        if (options.counts && drawCount(article,post,writes)) withCounts.add(article);
         if (!options.markdown && !options.stars && !options.folders && !media(article).some(item=>item.image)) continue;
-        const group = article.querySelector('[role="group"][aria-label]');
+        // Video controls can be the first labelled group in a post.
+        const group = article.querySelector('[data-testid="reply"],[data-testid="like"],[data-testid="unlike"],'+bookmarkSelector)?.closest('[role="group"]')
+          || article.querySelector('[role="group"][aria-label]');
         const parent = group && !group.closest('a,button') && group.closest(tweet)===article ? group : article;
         if (parent===article) {
           // Never add a separate column beside the avatar while action buttons are loading.
@@ -716,12 +738,17 @@
         live.add(article);
         const current = mountPoints.get(article);
         if (current?.parentElement !== parent) {
-          current?.remove();
-          inject(article,parent);
+          writes.push(()=>{
+            current?.remove();
+            inject(article,parent);
+          });
         }
         if (live.size === 100) break;
       }
     }
+    for (const write of writes) write();
+    seen = next;
+    dirty = new WeakSet();
     for (const [article, button] of mountPoints) {
       if (live.has(article)) continue;
       button.remove();
@@ -731,12 +758,58 @@
       badge.remove();
       counts.delete(article);
     }
-    if (enabled) observer.observe(document.body,{childList:true,subtree:true,attributeFilter:["href","aria-label","data-xops-collapsed","aria-hidden","inert","aria-expanded","hidden"]});
+    if (enabled) observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributeFilter:["href","data-testid","datetime","aria-label","data-xops-collapsed","aria-hidden","inert","aria-expanded","hidden"]});
   }
   function schedule() {
-    if (!timer) timer = setTimeout(sync,180);
+    fullScan = true;
+    queueSync();
   }
-  const observer = new MutationObserver(schedule);
+  function queueSync() {
+    if (!timer) timer = setTimeout(()=>sync(true),100);
+  }
+  // Timeline can flush these reads before inserting its badges. Keep the
+  // separate microtask for reading-only mode and standalone installations.
+  function flushMounts() {
+    if (!mountPending) return;
+    mountPending = false;
+    sync(true);
+  }
+  globalThis.xOpsFlushReading = flushMounts;
+  const observer = new MutationObserver(records=>{
+    if (!chrome.runtime?.id) { observer.disconnect(); return; }
+    if (document.hidden) { fullScan = true; return; }
+    let mounted = false, affected = false;
+    if (locationKey !== location.pathname) fullScan = true;
+    for (const record of records) {
+      const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      if (!node?.isConnected || node.closest(".xops-feed-info,.xops-view-total,[data-xops-orbit],[role=slider]")) continue;
+      const article = node.closest(tweet);
+      if (article) {
+        if (record.type === "childList" && !record.removedNodes.length &&
+            [...record.addedNodes].every(n=>n.matches?.(".xops-feed-info,.xops-view-total,[data-xops-orbit]"))) continue;
+        dirty.add(article);
+        affected = true;
+        if (!seen.has(article)) mounted = true;
+      } else if (record.type === "childList") {
+        for (const child of record.addedNodes) {
+          if (child.nodeType !== 1) continue;
+          if (child.matches(tweet)) { mounted = true; dirty.add(child); }
+          else for (const post of child.querySelectorAll(tweet)) { mounted = true; dirty.add(post); }
+        }
+        if (record.removedNodes.length && !affected) affected = [...record.removedNodes].some(
+          child=>child.nodeType === 1 && (child.matches(tweet) || child.querySelector(tweet)));
+      } else if (record.type === "attributes" && node.querySelector(tweet)) fullScan = true;
+    }
+    // Mount inline controls in the same rendering turn as the post badges.
+    if (mounted) {
+      if (!mountPending) {
+        mountPending = true;
+        queueMicrotask(flushMounts);
+      }
+    } else if (affected || fullScan || share || quick) queueSync();
+  });
+  XOpsAccount.onChange(()=>{ if (enabled) schedule(); });
+  document.addEventListener("visibilitychange",()=>{ if (!document.hidden && enabled) schedule(); });
   function configure(feed) {
     enabled = feed?.enabled === true && feed.reading !== false;
     const next={markdown:feed?.readingMarkdown!==false,stars:chrome.runtime.getManifest().action.default_popup!=="popup.html" && feed?.readingStars!==false,

@@ -24,11 +24,8 @@
   shadow.append(sheet,rail,quick);rail.append(toggle,nav);
   rail.hidden=nav.hidden=quick.hidden=true;
   let settings={}, activeDoc, sections=[], timer, previousPath="", word="";
-  function eligible(){
-    const profile=document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute("href");
-    const visible=document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText.match(/@(\w+)/)?.[1];
-    return settings.enabled && (profile ? /^\/__XOPS_ACCOUNT__\/?$/i.test(profile) : !!visible) &&
-      (!visible || visible.toLowerCase()==="__XOPS_ACCOUNT__") &&
+  function eligible(passive=false){
+    return settings.enabled && (passive ? XOpsAccount.current() : XOpsAccount.read()) === "__XOPS_ACCOUNT__" &&
       !/^\/(?:i\/(?:chat|messages|flow|oauth)|login|settings|account|messages|compose(?!\/articles\/edit\/\d+))(?:\/|$)/i.test(location.pathname);
   }
   function progress(){
@@ -45,7 +42,7 @@
   const title=el=>el.innerText.trim().slice(0,140);
   function refresh(){
     timer=null;
-    if(!eligible()){
+    if(!eligible(true)){
       css.remove();host.remove();activeDoc=null;sections=[];nav.replaceChildren();quick.hidden=rail.hidden=nav.hidden=true;
       return;
     }
@@ -55,7 +52,7 @@
     if(!css.isConnected)document.head.append(css);
     if(!host.isConnected)document.body.append(host);
     if(previousPath!==location.pathname){previousPath=location.pathname;nav.hidden=quick.hidden=true;}
-    activeDoc=settings.outline===false?null:document.querySelector('[data-testid="twitterArticleReadView"],[data-testid="twitterArticleRichTextView"],[data-testid="twitterArticleRichTextView"] article, [data-testid="articleBody"],.public-DraftEditor-content[contenteditable="true"]:has(h2,h3)');
+    activeDoc=settings.outline===false?null:document.querySelector(documentSelector);
     if (!activeDoc || !activeDoc.getClientRects().length){rail.hidden=true;return;}
     const list=Array.from(activeDoc.querySelectorAll("h1,h2,h3,h4,[role=heading]")).filter(el=>el.getClientRects().length&&title(el)).slice(0,150);
     rail.hidden=!list.length;
@@ -72,7 +69,20 @@
     progress();
   }
   function schedule(){ if(!timer)timer=setTimeout(refresh,230); }
-  const observer=new MutationObserver(schedule);
+  const documentSelector='[data-testid="twitterArticleReadView"],[data-testid="twitterArticleRichTextView"],[data-testid="articleBody"],.public-DraftEditor-content[contenteditable="true"]:has(h2,h3)';
+  const observer=new MutationObserver(records=>{
+    if (activeDoc || previousPath!==location.pathname || !host.isConnected) return schedule();
+    if (timer || settings.outline===false) return;
+    for (const record of records) {
+      if (record.type!=="childList") continue;
+      for (const child of record.addedNodes) {
+        if (child.nodeType===1 && (child.matches(documentSelector) || child.querySelector(documentSelector) ||
+          child.closest(".public-DraftEditor-content"))) return schedule();
+      }
+    }
+  });
+  window.navigation?.addEventListener("navigatesuccess",()=>{if(settings.enabled)schedule();});
+  XOpsAccount.onChange(()=>{if(settings.enabled)schedule();});
   function apply(next){
     settings=next||{};observer.disconnect();
     quick.hidden=true;

@@ -19,12 +19,7 @@
       && /^\/compose\/articles(?:\/?|\/edit\/[^/]+\/?)$/.test(location.pathname);
   }
   function activeAccount() {
-    const link = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    const handle = link?.getAttribute("href")?.match(/^\/([\w]{1,15})\/?$/)?.[1];
-    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-    const visible = switcher?.innerText.match(/(?:^|\s)@(\w{1,15})(?=\s|$)/)?.[1];
-    if (handle && visible && handle.toLowerCase() !== visible.toLowerCase()) return "";
-    return (handle || visible || "").toLowerCase();
+    return XOpsAccount.read();
   }
   function ready() {
     return article() && !!composeButton();

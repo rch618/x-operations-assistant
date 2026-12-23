@@ -8,11 +8,7 @@
   let enabled = false, current, frame;
 
   function verified() {
-    const link = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.href;
-    const name = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText
-      ?.match(/(?:^|\s)@(\w{1,15})(?=\s|$)/)?.[1]?.toLowerCase();
-    if (link && !/^https:\/\/(?:x|twitter)\.com\/__XOPS_ACCOUNT__\/?$/i.test(link)) return false;
-    return name ? name === "__XOPS_ACCOUNT__" : !!link;
+    return XOpsAccount.read() === "__XOPS_ACCOUNT__";
   }
 
   function photo() {

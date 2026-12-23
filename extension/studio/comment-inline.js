@@ -25,11 +25,8 @@
   let selected=null, active, cfg, timer;
   const statusId=()=>location.pathname.match(/^\/\w{1,15}\/status\/(\d+)(?:\/|$)/)?.[1];
   const visible=el=>!!el?.isConnected && !!el.getClientRects().length && getComputedStyle(el).visibility!=="hidden";
-  function account() {
-    const link=document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    const id=link?.getAttribute("href")?.match(/^\/(\w{1,15})\/?$/)?.[1]?.toLowerCase();
-    const alt=document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText.match(/(?:^|\s)@(\w{1,15})(?:\s|$)/)?.[1]?.toLowerCase();
-    return (id||alt)==="__XOPS_ACCOUNT__" && !(id&&alt&&id!==alt) &&
+  function account(passive=false) {
+    return (passive ? XOpsAccount.current() : XOpsAccount.read()) === "__XOPS_ACCOUNT__" &&
       !/^\/(?:messages|settings|login|account|compose\/articles|i\/(?:messages|chat|flow|oauth2))(?:\/|$)/i.test(location.pathname);
   }
   // The outer post and the quoted card can both contain a user, a timestamp and tweetText.
@@ -78,9 +75,9 @@
     }
   };
   document.addEventListener("click",ev=>{
-    if (!ev.isTrusted || !cfg?.enabled || !account()) return;
+    if (!ev.isTrusted || !cfg?.enabled) return;
     const reply=ev.target.closest?.('[data-testid="reply"]');
-    if (!reply) return;
+    if (!reply || !account()) return;
     const post=read(reply.closest("article")), root=current();
     selected=post?{post:{...post,parent:root?.id!==post.id?root?.text:""},time:Date.now()}:null;
   },true);
@@ -666,7 +663,9 @@
   });
   function reconcile(){
     timer=null;
-    const enabled=cfg?.enabled && account();
+    if (!active && !clips.size && !selected && !statusId() && !/^\/compose\//.test(location.pathname) &&
+        !document.querySelector(replySurface)) return;
+    const enabled=cfg?.enabled && account(true);
     if(!enabled)selected=null;
     for (const [editor,binding] of clips){
       const post=enabled ? resolve(editor,binding.post):null;
@@ -694,7 +693,12 @@
     e.preventDefault();e.stopPropagation();dismiss(true);
   },true);
   document.addEventListener("pointerdown",e=>{if(active&&e.target!==active.host)dismiss();},true);
+  // A home timeline with only the new-post composer has no reply target.
+  // Do not resolve it again for every post, video or counter mutation.
+  const replySurface='[role="dialog"],[aria-modal="true"],[data-testid="sheetDialog"]';
   const observer=new MutationObserver(schedule);
+  window.navigation?.addEventListener("navigatesuccess",()=>{if(cfg?.enabled)schedule();});
+  XOpsAccount.onChange(()=>{if(cfg?.enabled)schedule();});
   function apply(next) {
     const reopen=active && !active.expired && active.panel.classList.contains("templates") && next.enabled;
     cfg=next;

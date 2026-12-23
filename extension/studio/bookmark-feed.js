@@ -7,10 +7,7 @@
   let pool=[], every=20, revision=0, timer=0, seen=0, cursor=0;
   function permitted() {
     if (!/^https:\/\/(?:x|twitter)\.com$/.test(location.origin) || !/^\/home\/?$/.test(location.pathname)) return false;
-    const profile=document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute("href");
-    const current=document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.textContent?.match(/@(\w{1,15})\b/)?.[1]?.toLowerCase();
-    if (current && current!=="__XOPS_ACCOUNT__") return false;
-    return profile ? /^\/__XOPS_ACCOUNT__\/?$/i.test(profile) : current==="__XOPS_ACCOUNT__";
+    return XOpsAccount.read() === "__XOPS_ACCOUNT__";
   }
   function clear() {
     for (const card of cards.values()) card.remove();

@@ -16,10 +16,8 @@
   const E=globalThis.XCommentEngine;
   const inChat=()=>location.origin==="https://x.com" && /^\/i\/grok(?:\/|$)/.test(location.pathname);
   function identity() {
-    const profile=document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute("href")?.match(/^\/(\w{1,15})\/?$/)?.[1];
-    const switcher=document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText.match(/(?:^|\s)@(\w{1,15})(?:\s|$)/)?.[1];
-    const ids=[profile,switcher].filter(Boolean);
-    return !ids.length?"unknown":ids.every(id=>id.toLowerCase()==="__XOPS_ACCOUNT__")?"target":"other";
+    const id = XOpsAccount.read();
+    return !id ? "unknown" : id === "__XOPS_ACCOUNT__" ? "target" : "other";
   }
   const visible=node=>!!node?.isConnected && !!node.getClientRects().length && getComputedStyle(node).visibility!=="hidden" && !node.closest('[hidden],[aria-hidden="true"]');
   const main=()=>document.querySelector('main,[role="main"]');

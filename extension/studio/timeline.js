@@ -3,7 +3,7 @@
 (() => {
   const studioUrl = chrome.runtime.getURL("studio/index.html");
   const popupUrl = chrome.runtime.getURL("popup.html");
-  const tweetSelector = 'article[data-testid="tweet"]';
+  const tweetSelector = ':is(article[data-testid="tweet"],[role="article"][data-href*="/status/"] > article[role="none"])';
   const ignored = '[hidden],[aria-hidden="true"],[role="dialog"],[contenteditable="true"],[data-testid="DMDrawer"],[data-testid="tweetTextarea_0"]';
   const marker = "data-xops-collapsed";
   const labels = { mutual: "互关", follower: "关注你", following: "已关注" };
@@ -78,7 +78,8 @@
   const style = document.createElement("style");
   let feed = {};
   let relations = {};
-  let scheduled = 0;
+  let scheduled = 0, fullScan = false, mountPending = false, lastFullScan = 0;
+  let rendered = new Map(), dirty = new WeakSet();
   let expiry = 0;
   let currentPath = "";
   const board = XOpsLeaderboard.create(schedule, findBoardPost, canReadBoard, boardRate);
@@ -95,7 +96,7 @@
   // Preserve the virtualizer's cell heights throughout native overlays. X can
   // change the route, hide the feed and mount the dialog in separate frames.
   function feedOverlay() {
-    if (!feed.enabled || accountName().toLowerCase()!=="__XOPS_ACCOUNT__") return false;
+    if (!feed.enabled || XOpsAccount.current()!=="__XOPS_ACCOUNT__") return false;
     const composing=/^\/compose\/(post|tweet)\/?$/.test(location.pathname);
     if (!composing && !onPublicPage()) return false;
     const column=':is(main,[role="main"],[data-testid="primaryColumn"])';
@@ -124,12 +125,7 @@
   }
 
   function accountName() {
-    const profile = document.querySelector('[data-testid="AppTabBar_Profile_Link"]');
-    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-    const link = handleOf(profile);
-    const label = switcher?.innerText?.match(/(?:^|\s)@([a-z0-9_]{1,15})(?=\s|$)/i)?.[1] || "";
-    if (link && label && link.toLowerCase() !== label.toLowerCase()) return "";
-    return link || label;
+    return XOpsAccount.read();
   }
 
   function count(value) {
@@ -171,7 +167,7 @@
     const actions = '[role="group"] :is(button,[role="button"]):not([data-testid])[aria-label]';
     const summaries = Array.from(article.querySelectorAll(full ? summarySelector+","+actions : summarySelector))
       .filter(belongs).map(node=>node.getAttribute("aria-label"));
-    const status = xPath(article.querySelector('a[href*="/status/"] time[datetime]')?.closest("a")).match(/\/status\/(\d+)/)?.[1];
+    const status = xPath(postTime(article)?.closest("a")).match(/\/status\/(\d+)/)?.[1];
     const metric = spec => {
       let abbreviated = null;
       function parse(value, allowBare) {
@@ -216,8 +212,25 @@
       reposts:metric(metricSpecs.reposts), bookmarks:metric(metricSpecs.bookmarks) };
   }
 
+  // Match only the outer post's labelled fields. Quoted cards have their own links.
+  function postPart(article, part) {
+    if (article?.getAttribute("role") !== "none") return null;
+    const ids = article.parentElement?.getAttribute("aria-labelledby")?.split(/\s+/) || [];
+    const key = ids.find(id=>id.endsWith("-"+part));
+    if (!key) return null;
+    const node = article.querySelector("#"+CSS.escape(key));
+    return node?.closest("article") === article ? node : null;
+  }
+
+  function postTime(article) {
+    if (article.matches('[data-testid="tweet"]')) return article.querySelector('a[href*="/status/"] time[datetime]');
+    const link = postPart(article,"time");
+    if (link?.matches("a[href]") && link.origin === location.origin && link.pathname === article.parentElement.dataset.href) return link;
+    return null;
+  }
+
   function displayNameOf(article,author) {
-    const header=article.querySelector('[data-testid="User-Name"]');
+    const header=postPart(article,"author") || article.querySelector('[data-testid="User-Name"]');
     if (!header || header.closest(tweetSelector)!==article || header.closest('[role="link"],[data-testid="card.wrapper"]')) return "";
     for (const link of header.querySelectorAll('a[href]')) {
       if (handleOf(link).toLowerCase()!==author.toLowerCase()) continue;
@@ -238,27 +251,30 @@
   function readPost(article, account, full = true) {
     if (article.closest(ignored + ',[data-testid="sidebarColumn"],aside') ||
         article.querySelector('[data-testid="User-Name"] [data-testid="icon-lock"]')) return null;
-    const time = article.querySelector('a[href*="/status/"] time[datetime]');
+    const time = postTime(article);
     const link = time?.closest("a");
     const status = xPath(link).match(/^\/([a-z0-9_]{1,15})\/status\/(\d+)\/?$/i);
-    const published = Date.parse(time?.dateTime);
-    if (!status || !Number.isFinite(published)) return null;
+    if (!status) return null;
     const author = status[1];
-    const text = article.querySelector('[data-testid="tweetText"]');
+    const url = "https://x.com/" + author + "/status/" + status[2];
+    const current = time.tagName==="A" ? readPostFields(article,{author,url}) : null;
+    const published = current ? current.published : Date.parse(time.dateTime);
+    if (!Number.isFinite(published)) return null;
+    const text = current ? postPart(article,"text") : article.querySelector('[data-testid="tweetText"]');
     const post = {
       author,
       displayName:full ? displayNameOf(article,author) : "",
       own: Boolean(account) && account.toLowerCase() === author.toLowerCase(),
       text: (text?.innerText || text?.textContent || "").trim().slice(0, 25000),
-      url: "https://x.com/" + author + "/status/" + status[2],
+      url,
       postedAt: new Date(published).toISOString(),
       ...readMetrics(article, full)
     };
     // The action row can omit views even when the rendered post has a count.
     // Re-read the exact post on each pass so virtualized rows and late counts stay current.
-    if (post.views == null) {
-      const {metrics,profile} = readPostFields(article,post);
-      post.views = metrics.views ?? null;
+    if (post.views == null || current) {
+      const {metrics,profile} = current || readPostFields(article,post);
+      post.views ??= metrics.views ?? null;
       if (Object.keys(profile).length) attachedFields.set(article,{url:post.url,profile});
     }
     return post;
@@ -472,13 +488,13 @@
   }
 
   function canReadBoard() {
-    return onPublicPage() && accountName().toLowerCase() === "__XOPS_ACCOUNT__";
+    return onPublicPage() && XOpsAccount.current() === "__XOPS_ACCOUNT__";
   }
 
   function findBoardPost(url, hint) {
     const matches = node => {
       if (!node?.isConnected || hidden(node) || node.querySelector('[data-testid="User-Name"] [data-testid="icon-lock"]')) return false;
-      const time = node.querySelector('a[href*="/status/"] time[datetime]');
+      const time = postTime(node);
       return time?.closest(tweetSelector) === node && "https://x.com" + xPath(time.closest("a")).replace(/\/$/,"") === url;
     };
     if (matches(hint)) return hint;
@@ -542,9 +558,10 @@
     const color=level<0 ? neutral.night : colors[level];
     node.style.setProperty("--xops-accent",color);
   }
-  function updateOrbit(article,badge,post,level) {
+  function updateOrbit(article,badge,post,level,writes) {
     if (!prefs?.ring || level==null || level<0) return removeOrbit(badge);
-    const wrapper=article.querySelector('[data-testid="Tweet-User-Avatar"]');
+    const nativeAvatar=postPart(article,"author")?.parentElement?.querySelector('a[href]:has(img[src*="pbs.twimg.com/profile_images/"])');
+    const wrapper=nativeAvatar?.parentElement || article.querySelector('[data-testid="Tweet-User-Avatar"]');
     const avatar=(wrapper||article).querySelector('[data-testid^="UserAvatar-Container-"]');
     const owner=avatar?.dataset.testid.slice("UserAvatar-Container-".length) ||
       wrapper?.querySelector('a[href]')?.getAttribute("href")?.match(/^\/(\w{1,15})\/?$/)?.[1];
@@ -553,7 +570,6 @@
       return removeOrbit(badge);
     }
     if (badge.orbit?.parentElement===host && badge.orbit.dataset.xopsOrbit===String(level)) return;
-    removeOrbit(badge);
     const orbit=document.createElement("span");
     orbit.setAttribute("aria-hidden","true");
     orbit.dataset.xopsOrbit=String(level);
@@ -566,9 +582,13 @@
     orbit.toggleAttribute("data-xops-motion",!!prefs.ringMotion && !square);
     tint(orbit,level);
     orbit.append(XOpsIcons.velocity(level,"xops-orbit-icon",velocityIcons));
-    host.append(orbit);
-    badge.orbit=orbit;
-    if (prefs.ringMotion && !square) orbitVisibility.observe(orbit);
+    writes.push(()=>{
+      if (badges.get(article)!==badge || !host.isConnected) return;
+      removeOrbit(badge);
+      host.append(orbit);
+      badge.orbit=orbit;
+      if (prefs.ringMotion && !square) orbitVisibility.observe(orbit);
+    });
   }
 
   function removeBadge(article) {
@@ -609,7 +629,7 @@
     const metrics = {};
     const profile = {};
     const result = {metrics,profile};
-    const link = article.querySelector('a[href*="/status/"] time[datetime]')?.closest("a");
+    const link = postTime(article)?.closest("a");
     if (!link || "https://x.com"+xPath(link).replace(/\/$/,"") !== post.url) return result;
     const read = event => {
       if (event.target!==article || typeof event.detail!=="string" || event.detail.length>900) return;
@@ -621,6 +641,7 @@
         if (metrics[key]==null && valid(data.metrics?.[key])) metrics[key]=data.metrics[key];
       }
       copyProfileFields(profile,data.profile);
+      if (valid(data.published) && data.published >= Date.UTC(2006,0) && data.published<=Date.now()+60000) result.published=data.published;
     };
     article.addEventListener("xops:public-post",read);
     try { article.dispatchEvent(new Event("xops:read-public-post",{bubbles:true})); }
@@ -631,7 +652,7 @@
   let attachedFields = new WeakMap();
   function inspectPost(article, post) {
     if (!article || !onPublicPage() || accountName().toLowerCase()!=="__XOPS_ACCOUNT__") return {profile:{},metrics:{}};
-    const link=article.querySelector('a[href*="/status/"] time[datetime]')?.closest("a");
+    const link=postTime(article)?.closest("a");
     if ("https://x.com"+xPath(link).replace(/\/$/,"")!==post.url) return {profile:{},metrics:{}};
     const result=readPostFields(article,post);
     const rendered=readMetrics(article,true);
@@ -742,23 +763,25 @@
     viewTotals.get(article)?.remove();
     viewTotals.delete(article);
   }
-  function updateViewTotal(article, post) {
-    if (feed.viewCounts === false || !Number.isSafeInteger(post?.views) || article.hasAttribute(marker)) {
-      return clearViewTotal(article);
-    }
+  function totalAnchor(article,post) {
+    if (feed.viewCounts === false || !Number.isSafeInteger(post?.views)) return;
     const belongs = node => node.closest(tweetSelector) === article &&
       !node.closest(excludeMetric + ',div[role="link"]') &&
       (!node.checkVisibility || node.checkVisibility({visibilityProperty:true,opacityProperty:true}));
     // An accessible summary alone does not put a number on screen.
     for (const node of article.querySelectorAll(metricSpecs.views.selector)) {
       if (node.tagName === "A" && xPath(node) !== new URL(post.url).pathname + "/analytics") continue;
-      if (belongs(node) && /\d/.test(node.innerText)) return clearViewTotal(article);
+      if (belongs(node) && /\d/.test(node.innerText)) return;
     }
-    const like = Array.from(article.querySelectorAll('[data-testid="like"],[data-testid="unlike"]')).find(belongs);
+    const like = postPart(article,"counts")?.querySelector('button[aria-label*="点赞"],button[aria-label*="like" i],button[aria-label*="gefällt" i]') || Array.from(article.querySelectorAll('[data-testid="like"],[data-testid="unlike"]')).find(belongs);
     const row = like?.closest('[role="group"]');
-    if (!row || row === like || row.closest(tweetSelector) !== article || row.closest("a,button")) return clearViewTotal(article);
+    if (!row || row === like || row.closest(tweetSelector) !== article || row.closest("a,button")) return;
     let anchor = like;
     while (anchor.parentElement !== row) anchor = anchor.parentElement;
+    return anchor;
+  }
+  function updateViewTotal(article,post,anchor) {
+    if (article.hasAttribute(marker) || !anchor) return clearViewTotal(article);
     let total = viewTotals.get(article);
     if (!total) {
       total = document.createElement("button");
@@ -875,7 +898,13 @@
 
   // Keep the controls out of X's links, action buttons and quoted content.
   function authorAnchor(article) {
-    const time = article.querySelector('a[href*="/status/"] time[datetime]');
+    const time = postTime(article);
+    if (time?.tagName==="A") {
+      const host = time.parentElement?.parentElement;
+      const byline = postPart(article,"author");
+      if (byline && host?.contains(byline) && host.tagName==="DIV" && !host.closest('a,button,[role="link"]')) return host;
+      return;
+    }
     const name = time?.closest('[data-testid="User-Name"]');
     if (!name || name.closest(tweetSelector) !== article ||
         name.closest('a,button,[role="link"],[role="button"]') || name.querySelector('[data-testid="caret"]')) return;
@@ -895,8 +924,8 @@
 
   // A pinned post, media card or article preview may not have a tweetText element.
   // Follow its author into the content column; never create another column beside the avatar.
-  function placePostRow(article,row,bottom,detailName) {
-    const time=article.querySelector('a[href*="/status/"] time[datetime]');
+  function postPlacement(article,bottom,detailName) {
+    const time=postTime(article);
     let child=detailName || time?.closest('[data-testid="User-Name"]') || time?.closest("a");
     if (!child || child.closest(tweetSelector)!==article) return;
     let fallback;
@@ -909,14 +938,13 @@
       if (child.nextElementSibling) break;
     }
     if (!fallback) return;
-    if (bottom) fallback.parentElement.append(row);
-    else {
+    if (bottom) return row=>fallback.parentElement.append(row);
+    const inset=detailName ? detailName.getBoundingClientRect().left-fallback.getBoundingClientRect().left : 0;
+    const indent=inset>0 && inset<fallback.clientWidth/2 ? inset : 0;
+    return row=>{
+      if (indent) row.style.paddingInlineStart=indent+"px";
       fallback.after(row);
-      if (detailName) {
-        const inset=detailName.getBoundingClientRect().left-fallback.getBoundingClientRect().left;
-        if (inset>0 && inset<fallback.clientWidth/2) row.style.paddingInlineStart=inset+"px";
-      }
-    }
+    };
   }
   function profileTarget(name,handle) {
     const main=name.closest('[data-testid="primaryColumn"]');
@@ -1237,7 +1265,7 @@
     return row;
   }
 
-  function decorate(article, post, keywords, now) {
+  function decorate(article, post, keywords, now, writes) {
     if (!post) return removeBadge(article);
     const relation = relations[post.author.toLowerCase()] || {};
     const protectedPost = post.own || relation.starred || relation.youFollow || ["mutual", "following"].includes(relation.label) ||
@@ -1279,15 +1307,15 @@
     // On a permalink the main timestamp is below the media. Replies retain
     // their normal inline timestamp, so only use the header for the focal post.
     const focal=location.pathname.match(/^\/\w+\/status\/(\d+)\/?$/i)?.[1]===post.url.split("/").pop();
-    const detailName=focal && Array.from(article.querySelectorAll('[data-testid="User-Name"]'))
-      .find(n=>n.closest(tweetSelector)===article && !n.closest('[role="link"],[data-testid="card.wrapper"],[aria-hidden="true"]'));
+    const detailName=focal && (postPart(article,"author") || Array.from(article.querySelectorAll('[data-testid="User-Name"]'))
+      .find(n=>n.closest(tweetSelector)===article && !n.closest('[role="link"],[data-testid="card.wrapper"],[aria-hidden="true"]')));
     if (focal && !detailName && !collapsed && prefs?.place!=="bottom") return removeBadge(article);
     const signature = JSON.stringify([post.url, focal, collapsed, rate != null, tags,details?.person,details?.flags,
       details?.trigger,details?.tone,lensRevision]);
     const previous = badges.get(article);
     if (previous && article.contains(previous) && previous.signature === signature && previous.detailName===detailName &&
         (!previous.speedRow || article.contains(previous.speedRow))) {
-      updateOrbit(article,previous,post,rate!=null && !collapsed?tier:null);
+      updateOrbit(article,previous,post,rate!=null && !collapsed?tier:null,writes);
       previous.updateCounters?.(rate,tier);
       return;
     }
@@ -1321,32 +1349,30 @@
       });
       badge.append(button);
     }
-    article.toggleAttribute(marker, collapsed);
-    if (collapsed) article.prepend(badge);
-    else if (inline) {
-      // Keep only speed beside the author. Put profile tags in the content column.
-      const speedRow = badge.childElementCount > 2 ? postRow(post.url) : badge;
-      if (speedRow !== badge) {
-        speedRow.append(...badge.querySelectorAll('.xops-chip[class*="xops-tier-"],.xops-breakdown'));
-        placePostRow(article,badge,false);
-        if (badge.isConnected) badge.speedRow = speedRow;
-        else {
-          badge.prepend(...speedRow.children);
-          inline.append(badge);
+    const separate = inline && badge.childElementCount > 2;
+    const place = !collapsed && (!inline || separate) && postPlacement(article,prefs?.place === "bottom",detailName);
+    writes.push(()=>{
+      article.toggleAttribute(marker,collapsed);
+      if (collapsed) article.prepend(badge);
+      else if (inline) {
+        // Keep only speed beside the author, with profile tags in the content column.
+        const speedRow = separate && place ? postRow(post.url) : badge;
+        if (speedRow !== badge) {
+          speedRow.append(...badge.querySelectorAll('.xops-chip[class*="xops-tier-"],.xops-breakdown'));
+          place(badge);
+          badge.speedRow = speedRow;
         }
-      }
-      if (speedRow === badge || badge.speedRow) {
         speedRow.classList.add("xops-author-badges");
         inline.append(speedRow);
+      } else {
+        if (!left) badge.classList.add("xops-below");
+        if (place) place(badge);
       }
-    } else {
-      if (!left) badge.classList.add("xops-below");
-      placePostRow(article,badge,prefs?.place === "bottom",detailName);
-    }
-    if (!badge.isConnected) return removeBadge(article);
-    badges.set(article, badge);
-    updateOrbit(article,badge,post,rate!=null && !collapsed?tier:null);
-    if (restoreFocus) badge.querySelector(".xops-toggle")?.focus({ preventScroll: true });
+      if (!badge.isConnected) return removeBadge(article);
+      badges.set(article,badge);
+      if (restoreFocus) badge.querySelector(".xops-toggle")?.focus({preventScroll:true});
+    });
+    updateOrbit(article,badge,post,rate!=null && !collapsed?tier:null,writes);
   }
 
   // The clock only ages observations. Re-reading the page never requests data from X.
@@ -1363,18 +1389,22 @@
     if (feedOverlay()) { armClock(); return; }
     const now = sampleTime();
     const stale = [...samples.values()].some(({flow})=>flow && !flow.stale && now-flow.at>=staleAfter);
-    if (now - lastScan >= 5000 || stale) schedule();
+    if (now - lastFullScan >= 5000 || stale) schedule();
     if (board.open) board.tick();
     armClock();
   }
-  function refresh() {
+  let lastScheme = "", black = false;
+  function refresh(partial = false) {
+    clearTimeout(scheduled);
     scheduled = 0;
+    const reuse = partial && !fullScan && currentPath === location.pathname;
+    fullScan = false;
     if (currentPath && feedOverlay()) {
       expandedChip?.close();
+      fullScan = true;
       return;
     }
     observer.disconnect();
-    clearTimeout(expiry);
     lastScan = sampleTime();
     samples.clear();
     historyByPost.prune(lastScan);
@@ -1386,11 +1416,20 @@
       currentPath = location.pathname;
       expanded.clear();
     }
-    const account = feed.enabled && onPublicPage() ? accountName() : "";
+    const account = feed.enabled && onPublicPage() ? XOpsAccount.current() : "";
     const active = account.toLowerCase() === "__XOPS_ACCOUNT__";
+    const wasOpen = board.open;
     board.syncView(active);
+    const incremental = reuse && wasOpen === board.open && lastScan - lastFullScan < 5000;
+    if (!incremental) lastFullScan = lastScan;
     if (!active) historyByPost.clear();
-    const visible = new Set();
+    const visible = new Map();
+    // Theme reads can force layout. Reuse them during virtual feed updates.
+    if (active && (!incremental || !lastScheme)) {
+      lastScheme = pageScheme();
+      black = getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)";
+    }
+    const scheme = lastScheme;
     let cells=[];
     if (active && lens && feed.relations) {
       const listType=location.pathname.match(/^\/\w+\/(verified_followers|followers|following)\/?$/i)?.[1]?.toLowerCase() || "visible";
@@ -1401,31 +1440,97 @@
       if (board.open) board.start();
       const keywords = Array.isArray(feed.keywords) ? feed.keywords.slice(0, 80)
         .filter(word => typeof word === "string").map(word => word.trim().slice(0, 80)).filter(Boolean) : [];
+      // Read native content before modifying any rows. Keep the cache limited to
+      // mounted nodes. A detached or recycled cell must be identified anew.
+      const canReuse = incremental && !(feed.repeated && location.pathname.includes("/status/"));
       for (const article of document.querySelectorAll(tweetSelector)) {
-        visible.add(article);
-        const post = readPost(article, account, board.open);
-        decorate(article, post, keywords, lastScan);
-        updateViewTotal(article, post);
+        const prior = canReuse && !dirty.has(article) && rendered.get(article);
+        if (prior?.post) visible.set(article,prior);
+        else {
+          const post = readPost(article,account,board.open);
+          const anchor = !article.hasAttribute(marker) ? totalAnchor(article,post) : null;
+          visible.set(article,{post,anchor});
+        }
         if (visible.size === 100) break;
       }
+      // A single post can occur more than once, for example as a repost.
+      // Reconsider all copies together if one of them received new data.
+      const changedUrls = new Set(), writes = [];
+      if (canReuse) for (const [article,row] of visible) {
+        if (row.post && row !== rendered.get(article)) changedUrls.add(row.post.url);
+      }
+      for (const [article,row] of visible) {
+        const {post} = row;
+        if (post && row === rendered.get(article) && !changedUrls.has(post.url)) {
+          samples.set(post.url,{views:post.views,flow:post.flow});
+          if (row.filter) filtered.set(post.url,row.filter);
+          if (board.open) board.add(article,post,post.flow?.velocity ?? null,!!row.filter?.collapsed);
+          continue;
+        }
+        const wasFolded = article.hasAttribute(marker);
+        if (row === rendered.get(article)) {
+          row.post = readPost(article,account,board.open);
+          if (!wasFolded) row.anchor = totalAnchor(article,row.post);
+        }
+        decorate(article,row.post,keywords,lastScan,writes);
+        writes.push(()=>{
+          if (wasFolded && !article.hasAttribute(marker)) row.anchor = totalAnchor(article,row.post);
+          updateViewTotal(article,row.post,row.anchor);
+          row.anchor = null;
+        });
+        row.filter = row.post && filtered.get(row.post.url);
+      }
+      // Share the layout calculated for the post with reading controls.
+      // Flushing them after badge insertion would force layout a second time.
+      globalThis.xOpsFlushReading?.();
+      // Flush once, before X measures the new cells. An animation-frame delay
+      // can miss the first paint when X mounts a post inside its own frame.
+      for (const write of writes) write();
     }
+    rendered = visible;
+    dirty = new WeakSet();
     for (const article of badges.keys()) if (!visible.has(article)) removeBadge(article);
     for (const article of viewTotals.keys()) if (!visible.has(article)) clearViewTotal(article);
     decoratePeople(cells);
     if (expandedChip && (!active || !expandedChip.trigger.isConnected)) expandedChip.close();
     if (active) {
-      const width = Number(feed.width);
-      const scheme = pageScheme();
       if (board.open) board.render(scheme);
+      if (!incremental || !style.isConnected) updateStyles(scheme);
+      for (const [name,row] of profileRows) {
+        if (row.dataset.xopsPlacement==="beside") alignProfileName(row.list?.name||name,row,row.list?.action);
+      }
+    } else {
+      style.remove();
+      expanded.clear();
+    }
+    observeFeed();
+    armClock();
+  }
+  function updateStyles(scheme) {
+      clearTimeout(expiry);
+      const width = Number(feed.width);
+      const actions = 'article [role="group"]:has(> .xops-view-total,> .xops-read-entry,> .xops-read-count,> div > .xops-read-count)';
+      const bookmarks = '[data-testid="bookmark"],[data-testid="removeBookmark"],[data-testid="unbookmark"]';
+      const ink = scheme === "light" ? "#536471" : black ? "#71767b" : "#8b98a5";
       let rules = `
-        .xops-view-total { display:inline-flex;align-items:center;align-self:center;gap:4px;flex:1 0 auto;
-          margin-inline:3px 8px;white-space:nowrap;font:400 13px/1.3 system-ui,sans-serif;
-          color:${scheme === "light" ? "#536471" : "#8b98a5"};cursor:pointer;
-          background:transparent;border:0;padding:0;min-height:22px }
+        ${actions} {
+          --xops-ink:${ink}; --xops-count-font:400 13px/16px TwitterChirp,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+          align-items:center;justify-content:space-between;column-gap:5px;row-gap:2px;flex-wrap:wrap }
+        ${actions} > div:has(button,a[href$="/analytics"]) { flex:0 0 auto;margin-inline:0;align-self:center }
+        /* Keep native handlers and focus targets in place. Move the trailing tools past the bookmark visually. */
+        ${actions} > :is(.xops-view-total,a[href$="/analytics"],div:has(a[href$="/analytics"]))
+          ~ :not(:is(${bookmarks},.xops-read-count,:has(${bookmarks},.xops-read-count))) { order:1 }
+        ${actions} > div:has([data-engagement-action="share"]) > :is(button[aria-label="书签"],button[aria-label="Bookmark" i],button[aria-label="Lesezeichen" i],button[aria-label="移除书签"],button[aria-label="Remove Bookmark" i]) { order:-1 }
+        .xops-view-total { display:inline-flex;align-items:center;align-self:center;gap:4px;flex:none;
+          margin:-2px 0;white-space:nowrap;font:var(--xops-count-font);color:var(--xops-ink);cursor:pointer;
+          background:transparent;border:0;padding:0;min-height:24px }
         .xops-view-total:is(:hover,:focus-visible) { color:#1d9bf0 }
         .xops-view-total:focus-visible { outline:2px solid currentColor;outline-offset:2px;border-radius:4px }
-        .xops-view-total > svg { width:17px;height:17px;flex:none }
-        @media(max-width:520px) { .xops-view-total { flex-grow:0;gap:2px;margin-inline:2px;font-size:12px } }
+        .xops-view-total > svg { width:19px;height:19px;flex:none }
+        @media(max-width:520px) {
+          ${actions} { column-gap:3px;--xops-count-font:400 12px/16px TwitterChirp,system-ui,sans-serif }
+          .xops-view-total { gap:2px }
+        }
         .xops-feed-info { display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:4px 0;color-scheme:${scheme};
           font:550 12px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums;overflow-wrap:anywhere }
         article > .xops-feed-info { padding-block:7px }
@@ -1435,6 +1540,7 @@
         .xops-feed-info:not(.xops-below) .xops-chip[class*="xops-tier-"] {order:1; margin-inline-start:auto}
         article :is(div,[data-testid="User-Name"]):has(> .xops-author-badges) {
           display:flex; flex-flow:row nowrap; align-items:flex-start; column-gap:6px; flex:1 1 auto; min-width:0 }
+        article div:has(> .xops-author-badges) > [data-anchor-to-hovered-child],
         article div:has(> .xops-author-badges) > [data-testid="User-Name"],
         article [data-testid="User-Name"]:has(> .xops-author-badges) > :not(.xops-author-badges) {
           min-width:0; flex-shrink:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -1516,28 +1622,72 @@
       }
       if (style.textContent !== rules) style.textContent = rules;
       if (!style.isConnected) document.head.append(style);
-      for (const [name,row] of profileRows) {
-        if (row.dataset.xopsPlacement==="beside") alignProfileName(row.list?.name||name,row,row.list?.action);
-      }
-    } else {
-      style.remove();
-      expanded.clear();
-    }
-    observeFeed();
-    armClock();
   }
   function observeFeed() {
     if (feed.enabled) {
       observer.observe(document.documentElement, { attributeFilter: ["style", "class"] });
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: ["href","title","aria-label","datetime","aria-hidden","inert"] });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: ["href","data-href","data-testid","title","aria-label","aria-labelledby","datetime","aria-hidden","hidden","inert"] });
     }
   }
 
   function schedule() {
-    if (!scheduled) scheduled = setTimeout(refresh, board.open ? 120 : 200);
+    fullScan = true;
+    queueScan();
+  }
+  function queueScan() {
+    if (!scheduled) scheduled = setTimeout(()=>refresh(true),100);
   }
 
-  const observer = new MutationObserver(schedule);
+  const ignoredChanges = ".xops-feed-info,.xops-view-total,.xops-read-count,.xops-read-entry,[data-xops-orbit]";
+  const contextNodes = profileCells + ',[data-testid="UserName"],[role="dialog"],[aria-modal="true"]';
+  const surroundings = contextNodes + ',[data-testid="UserDescription"],a[href$="/following"],a[href$="/followers"],a[href$="/verified_followers"]';
+  function changed(records) {
+    if (!chrome.runtime?.id) { observer.disconnect(); return; }
+    if (document.hidden) { fullScan = true; return; }
+    let mounted = false, changedPost = false;
+    const checked = new Set();
+    if (currentPath !== location.pathname) fullScan = true;
+    for (const record of records) {
+      const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      if (!node?.isConnected || node.closest(ignoredChanges + ',[data-testid="videoPlayer"] video,[role="slider"]')) continue;
+      if (node === document.documentElement) { fullScan = true; continue; }
+      const article = node.closest(tweetSelector);
+      if (article) {
+        if (record.type === "childList" && !record.removedNodes.length &&
+            Array.from(record.addedNodes).every(child=>child.matches?.(ignoredChanges))) continue;
+        dirty.add(article);
+        changedPost = true;
+        if (!rendered.has(article)) mounted = true;
+        continue;
+      }
+      if (!checked.has(node)) {
+        if (node.closest(surroundings)) fullScan = true;
+        checked.add(node);
+      }
+      if (record.type === "attributes" && node.querySelector(tweetSelector)) fullScan = true;
+      for (const child of record.addedNodes) {
+        if (child.nodeType !== 1 || child.matches(ignoredChanges)) continue;
+        if (child.matches(tweetSelector)) { mounted = true; dirty.add(child); }
+        else for (const post of child.querySelectorAll(tweetSelector)) { mounted = true; dirty.add(post); }
+        if (child.id === "layers" || child.matches(surroundings) || child.querySelector(surroundings)) fullScan = true;
+      }
+      for (const child of record.removedNodes) {
+        if (child.nodeType !== 1 || child.matches(ignoredChanges)) continue;
+        if (child.matches(tweetSelector) || child.querySelector(tweetSelector)) changedPost = true;
+        if (child.id === "layers" || child.matches(surroundings) || child.querySelector(surroundings)) fullScan = true;
+      }
+    }
+    // New virtual cells need their final height before the first ResizeObserver
+    // measurement. Counter animations on existing rows can be coalesced.
+    if (mounted) {
+      if (!mountPending) {
+        mountPending = true;
+        queueMicrotask(()=>{ mountPending = false; refresh(true); });
+      }
+    } else if (changedPost || fullScan) queueScan();
+  }
+  const observer = new MutationObserver(changed);
+  XOpsAccount.onChange(()=>{ if (feed.enabled) schedule(); });
   document.addEventListener("visibilitychange",()=>{
     clearTimeout(clock);
     clock = 0;
@@ -1587,7 +1737,10 @@
     board.load(settings[board.key]);
     if (feed.enabled) {
       board.restoreView();
-      schedule();
+      refresh();
+      // A document-idle tab may have markup before its public post fields
+      // are hydrated. Retry once after both content-script worlds are ready.
+      if ([...rendered.values()].some(row=>row.post?.views == null)) schedule();
     }
   }).catch(() => {});
 })();

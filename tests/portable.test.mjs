@@ -35,8 +35,9 @@ test("rendered views belong to the linked post and author, including reposts",()
   function read(tweet){
     let views;
     const article={
-      matches:()=>true,getClientRects:()=>[{}],
-      closest:selector=>selector.startsWith("article")?article:null,
+      matches:selector=>selector.includes('article[data-testid="tweet"]'),
+      getAttribute:key=>key==="data-testid"?"tweet":null,getClientRects:()=>[{}],
+      closest:selector=>article.matches(selector)?article:null,
       querySelector:selector=>selector.includes("time[datetime]")?{closest:()=>({origin:location.origin,pathname:"/sample/status/123"})}:null,
       __reactFiber$test:{memoizedProps:{tweet}},
       dispatchEvent:event=>{views=JSON.parse(event.detail).metrics.views;}

@@ -11,10 +11,7 @@
   const enabled=el=>!el.disabled&&el.getAttribute("aria-disabled")!=="true";
   const handle=path=>path?.match(/^\/(\w{1,15})\/?$/)?.[1]?.toLowerCase();
   function guard(url) {
-    const links=find(document,'a[data-testid="AppTabBar_Profile_Link"]');
-    const account=handle(links[0]?.getAttribute("href"));
-    const switcher=text(document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')).match(/(?:^|\s)@(\w{1,15})\b/)?.[1]?.toLowerCase();
-    if(document.hidden || url!==location.href || (account||switcher)!==owner || (switcher&&switcher!==owner))
+    if(document.hidden || url!==location.href || XOpsAccount.read()!==owner)
       fail("请保持当前页可见，并核对登录账号 @__XOPS_ACCOUNT__。");
   }
   function detail() {

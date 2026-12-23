@@ -150,7 +150,7 @@ const XOpsLeaderboard = (() => {
 
   function isArticle(article) {
     const marker = article.querySelector(articleSelector);
-    return !!marker && marker.closest('article[data-testid="tweet"]') === article && !marker.closest('[data-testid="quoteTweet"]');
+    return !!marker && marker.closest(':is(article[data-testid="tweet"],[role="article"][data-href*="/status/"] > article[role="none"])') === article && !marker.closest('[data-testid="quoteTweet"]');
   }
 
   function qualifies(cfg, long, rate, views) {
@@ -406,7 +406,7 @@ const XOpsLeaderboard = (() => {
   function create(schedule, findPost, canRead, boardRate) {
     let cfg = normalize(), open = false, minimized = false, editing = false, host, shadow;
     let savedY, selected, columnDraft, write = Promise.resolve(), scope = "scopeHome";
-    let motion, hovered, linkFrame, subscriptions, lastRead = 0, noticeUntil = 0;
+    let motion, hovered, linkFrame, subscriptions, noticeUntil = 0;
     const entries = new Map();
     const setText = (node, value) => {
       const next = String(value);
@@ -474,7 +474,7 @@ const XOpsLeaderboard = (() => {
           subscriptions = new AbortController();
           const options = {capture:true, passive:true, signal:subscriptions.signal};
           window.addEventListener("resize", place, options);
-          window.addEventListener("scroll", onScroll, options);
+          window.addEventListener("scroll", queueLink, options);
           document.addEventListener("pointerover", onPostHover, options);
           document.addEventListener("pointerout", onPostLeave, options);
           window.addEventListener("blur", clearLink, options);
@@ -526,7 +526,6 @@ const XOpsLeaderboard = (() => {
       return "";
     }
     function start() {
-      lastRead = Date.now();
       scope = pageScope();
       loaded.clear();
       folded.clear();
@@ -560,8 +559,8 @@ const XOpsLeaderboard = (() => {
       if (minimized) clearLink();
       else queueLink();
       const isLeft = box.left + box.width / 2 < innerWidth / 2;
-      frame(".frame").hidden = minimized;
-      el("edge").hidden = !minimized;
+      if (frame(".frame").hidden !== minimized) frame(".frame").hidden = minimized;
+      if (el("edge").hidden === minimized) el("edge").hidden = !minimized;
       Object.assign(host.style,{
         top:box.top + "px", left:minimized ? isLeft ? "0px" : "auto" : box.left + "px",
         right:minimized && !isLeft ? "0px" : "auto", width:minimized ? "auto" : box.width + "px",
@@ -652,7 +651,7 @@ const XOpsLeaderboard = (() => {
     }
     function onPostHover(event) {
       if (event.pointerType === "touch" || minimized || editing) return;
-      const article = event.target.closest?.('article[data-testid="tweet"]');
+      const article = event.target.closest?.(':is(article[data-testid="tweet"],[role="article"][data-href*="/status/"] > article[role="none"])');
       if (!article || article === hovered?.source) return;
       for (const [url,row] of loaded) {
         if (row.article === article) { showLink(url,article); return; }
@@ -665,10 +664,7 @@ const XOpsLeaderboard = (() => {
     function queueLink() {
       if (hovered && !linkFrame) linkFrame = requestAnimationFrame(drawLink);
     }
-    function onScroll(event) {
-      queueLink();
-      if (event.target === document && Date.now() - lastRead >= 120) schedule();
-    }
+    // Scroll changes geometry only. The feed observer owns data updates.
     function drawLink() {
       linkFrame = 0;
       if (!hovered) return;
@@ -878,6 +874,14 @@ const XOpsLeaderboard = (() => {
       const current = String(row.url===selected);
       if (button.getAttribute("aria-current") !== current) button.setAttribute("aria-current",current);
       const order = cfg.columns.join(",");
+      const appearance = boardRate(row.velocity,host.dataset.theme);
+      const viaTotal = hotActive() && !(row.velocity >= (row.long ? cfg.longThreshold : cfg.threshold)) &&
+        qualifies(cfg,row.long,row.velocity,row.views);
+      const key = JSON.stringify([index,order,cfg.authorMode,row.author,row.displayName,row.text.slice(0,230),
+        row.views,row.likes,row.reposts,row.replies,row.bookmarks,row.interactions,row.age,row.velocity,row.flow,
+        appearance,viaTotal]);
+      if (key === button.renderKey) return;
+      button.renderKey = key;
       if (button.columnOrder !== order) {
         button.columnOrder = order;
         button.replaceChildren();
@@ -910,9 +914,6 @@ const XOpsLeaderboard = (() => {
         button.sample.remove();
         button.sample = null;
       }
-      const appearance=boardRate(row.velocity,host.dataset.theme);
-      const viaTotal = hotActive() && !(row.velocity >= (row.long ? cfg.longThreshold : cfg.threshold)) &&
-        qualifies(cfg,row.long,row.velocity,row.views);
       const label = (row.displayName ? row.displayName+" " : "")+"@" + row.author + (viaTotal ? " · 累计浏览达标" : "");
       if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
       button.title = label + (fields.velocity && info ? "\n"+info.line : "") + "\n悬停查看连线，点击滑动到原帖";
@@ -956,12 +957,12 @@ const XOpsLeaderboard = (() => {
       if (!host?.isConnected) { clearLink(); entries.clear(); build(); }
       else if (host.parentNode===document.body && document.getElementById("layers")) mountBoard();
       const mode = cfg.theme === "auto" ? scheme === "inherit" ? matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" : scheme : cfg.theme;
-      host.dataset.theme = mode;
+      if (host.dataset.theme !== mode) host.dataset.theme = mode;
       if (cfg.color !== defaults.color) host.style.setProperty("--hint",cfg.color);
       else host.style.removeProperty("--hint");
       place();
       if (editing) return;
-      el("sort").value = cfg.sort;
+      if (el("sort").value !== cfg.sort) el("sort").value = cfg.sort;
       showHotState();
       refreshList();
     }
@@ -970,10 +971,11 @@ const XOpsLeaderboard = (() => {
       const same = cfg.threshold === cfg.longThreshold && cfg.absolute === cfg.longAbsolute;
       const criteria = (same ? "全部 " : "短帖 ") + describeCriteria(cfg,false) + (same ? "" : " · 文章 " + describeCriteria(cfg,true));
       const button = el("hot");
-      button.setAttribute("aria-pressed",String(hot));
+      if (button.getAttribute("aria-pressed") !== String(hot)) button.setAttribute("aria-pressed",String(hot));
       setText(button,"仅看热帖 · " + (hot ? "开" : "关"));
-      button.title = scopes[scope] + " · " + criteria + (hot ? " · 点击关闭" : " · 点击同步筛选榜单与时间线");
-      el("criteria").hidden = !hot;
+      const title = scopes[scope] + " · " + criteria + (hot ? " · 点击关闭" : " · 点击同步筛选榜单与时间线");
+      if (button.title !== title) button.title = title;
+      if (el("criteria").hidden === hot) el("criteria").hidden = !hot;
       setText(el("criteria"),scopes[scope] + " · " + criteria);
     }
     function refreshList() {
@@ -984,7 +986,9 @@ const XOpsLeaderboard = (() => {
       setText(el("live"),new Date().toTimeString().slice(0,8));
       if (Date.now() >= noticeUntil) setText(el("note"),"本页 " + (loaded.size + folded.size) + " 条 · 折叠 " + folded.size + " · " +
         (hot ? "热帖筛选中" : "发布以来平均浏览/时"));
-      const list = el("rows"), offset = list.scrollTop, focus = shadow.activeElement;
+      // Native scroll anchoring is off for #rows. Preserve keyed controls and
+      // avoid a synchronous layout read between removing and inserting entries.
+      const list = el("rows"), focus = shadow.activeElement;
       const keep = new Set(ranked.map(row=>row.url));
       for (const [url,button] of entries) {
         if (keep.has(url)) continue;
@@ -1007,7 +1011,6 @@ const XOpsLeaderboard = (() => {
         updateEntry(button,row,index);
         if (list.children[index] !== button) list.insertBefore(button,list.children[index] || null);
       });
-      if (list.scrollTop !== offset) list.scrollTop = offset;
       if (focus?.isConnected && list.contains(focus) && shadow.activeElement !== focus) focus.focus({preventScroll:true});
       queueLink();
     }
